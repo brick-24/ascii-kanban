@@ -4,9 +4,11 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { routeTree } from "@/routeTree.gen";
 import {
+  byPosition,
   createProject,
   deleteProject,
   getActiveProjectId,
+  importBoardPayload,
   listProjects,
   loadBoardFromStorage,
   setActiveProjectId,
@@ -86,5 +88,80 @@ describe("Project selection storage", () => {
 
     const remaining = deleteProject(created.id);
     expect(remaining.map((p) => p.id)).toEqual([initial[0]!.id]);
+  });
+});
+
+describe("importBoardPayload", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it("creates a new project when payload.project does not match, adds lists and cards with STEP=1000", () => {
+    const result = importBoardPayload({
+      project: "Abyssal Agent Ops",
+      lists: [
+        {
+          title: "backlog",
+          cards: [{ title: "First imported card", description: "Details" }],
+        },
+        {
+          title: "QA Review",
+          cards: [{ title: "Verify sonar" }],
+        },
+      ],
+      cards: [{ title: "Default list card" }, { list: "QA review", title: "Second QA card" }],
+    });
+
+    expect(result.addedLists).toBe(1);
+    expect(result.addedCards).toBe(4);
+    expect(getActiveProjectId()).toBe(result.projectId);
+
+    const board = loadBoardFromStorage(result.projectId);
+    expect(board.board.title).toBe("Abyssal Agent Ops");
+
+    const sortedLists = [...board.lists].sort(byPosition);
+    expect(sortedLists.map((l) => l.title)).toEqual([
+      "Backlog",
+      "In progress",
+      "Done",
+      "QA Review",
+    ]);
+    expect(sortedLists.map((l) => l.position)).toEqual([1000, 2000, 3000, 4000]);
+
+    const backlog = sortedLists[0]!;
+    const backlogCards = board.cards.filter((c) => c.list_id === backlog.id).sort(byPosition);
+    expect(backlogCards.map((c) => c.title)).toEqual(["First imported card", "Default list card"]);
+    expect(backlogCards.map((c) => c.position)).toEqual([1000, 2000]);
+    expect(backlogCards[0]?.description).toBe("Details");
+
+    const qaList = sortedLists[3]!;
+    const qaCards = board.cards.filter((c) => c.list_id === qaList.id).sort(byPosition);
+    expect(qaCards.map((c) => c.title)).toEqual(["Verify sonar", "Second QA card"]);
+    expect(qaCards.map((c) => c.position)).toEqual([1000, 2000]);
+  });
+
+  it("matches existing project case-insensitively and uses fallbackProjectId when project is omitted", () => {
+    const existing = createProject("Reef Patrol");
+    const other = createProject("Other Board");
+    setActiveProjectId(other.id);
+
+    const res1 = importBoardPayload({
+      project: "  reef patrol ",
+      cards: [{ title: "Patrol north ridge" }],
+    });
+    expect(res1.projectId).toBe(existing.id);
+    expect(getActiveProjectId()).toBe(existing.id);
+    expect(res1.addedCards).toBe(1);
+    expect(res1.addedLists).toBe(0);
+
+    const res2 = importBoardPayload(
+      {
+        cards: [{ title: "Fallback card" }],
+      },
+      other.id,
+    );
+    expect(res2.projectId).toBe(other.id);
+    const otherBoard = loadBoardFromStorage(other.id);
+    expect(otherBoard.cards.some((c) => c.title === "Fallback card")).toBe(true);
   });
 });

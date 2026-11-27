@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import type { BoardImportPayload } from "@/lib/agent-import";
 
 export type Project = {
   id: string;
@@ -76,39 +77,39 @@ function getDefaultBoardData(projectId: string, title = "My Ocean Board"): Board
     ],
     cards: isStarter
       ? [
-        {
-          id: "card_1",
-          list_id: list1Id,
-          title: "Track pelagic shark migrations",
-          description: "Monitor acoustic tags and satellite telemetry along the reef edge.",
-          position: STEP,
-          created_at: now,
-        },
-        {
-          id: "card_2",
-          list_id: list1Id,
-          title: "Calibrate sonar buoys",
-          description: "Verify sonar ping latency and depth telemetry.",
-          position: STEP * 2,
-          created_at: now,
-        },
-        {
-          id: "card_3",
-          list_id: list2Id,
-          title: "Map abyssal benthic trench (4000m)",
-          description: "Survey hydrothermal vents and deep currents.",
-          position: STEP,
-          created_at: now,
-        },
-        {
-          id: "card_4",
-          list_id: list3Id,
-          title: "Deploy ASCII submersible drone",
-          description: "Submersible deployed and streaming live ASCII frames.",
-          position: STEP,
-          created_at: now,
-        },
-      ]
+          {
+            id: "card_1",
+            list_id: list1Id,
+            title: "Track pelagic shark migrations",
+            description: "Monitor acoustic tags and satellite telemetry along the reef edge.",
+            position: STEP,
+            created_at: now,
+          },
+          {
+            id: "card_2",
+            list_id: list1Id,
+            title: "Calibrate sonar buoys",
+            description: "Verify sonar ping latency and depth telemetry.",
+            position: STEP * 2,
+            created_at: now,
+          },
+          {
+            id: "card_3",
+            list_id: list2Id,
+            title: "Map abyssal benthic trench (4000m)",
+            description: "Survey hydrothermal vents and deep currents.",
+            position: STEP,
+            created_at: now,
+          },
+          {
+            id: "card_4",
+            list_id: list3Id,
+            title: "Deploy ASCII submersible drone",
+            description: "Submersible deployed and streaming live ASCII frames.",
+            position: STEP,
+            created_at: now,
+          },
+        ]
       : [],
   };
 }
@@ -267,6 +268,106 @@ export function saveBoardToStorage(projectId: string, data: BoardData): void {
   } catch (err) {
     console.error("Error saving board to localStorage:", err);
   }
+}
+
+export type ImportBoardResult = {
+  projectId: string;
+  addedCards: number;
+  addedLists: number;
+};
+
+/**
+ * Imports lists and cards from an agent payload into the target project (creating it
+ * if `payload.project` does not match an existing project case-insensitively) and
+ * persists the updated board to localStorage.
+ */
+export function importBoardPayload(
+  payload: BoardImportPayload,
+  fallbackProjectId?: string,
+): ImportBoardResult {
+  const projects = listProjects();
+  let targetProjectId: string;
+
+  const requestedProject = payload.project?.trim();
+  if (requestedProject) {
+    const existing = projects.find(
+      (p) => p.title.trim().toLowerCase() === requestedProject.toLowerCase(),
+    );
+    if (existing) {
+      targetProjectId = existing.id;
+      setActiveProjectId(targetProjectId);
+    } else {
+      targetProjectId = createProject(requestedProject).id;
+    }
+  } else {
+    targetProjectId = fallbackProjectId || getActiveProjectId();
+    if (fallbackProjectId) {
+      setActiveProjectId(targetProjectId);
+    }
+  }
+
+  const boardData = loadBoardFromStorage(targetProjectId);
+  const now = new Date().toISOString();
+  let addedLists = 0;
+  let addedCards = 0;
+
+  let maxListPos = boardData.lists.reduce((max, l) => Math.max(max, l.position), 0);
+  const maxCardPosByList = new Map<string, number>();
+  for (const c of boardData.cards) {
+    const prev = maxCardPosByList.get(c.list_id) ?? 0;
+    if (c.position > prev) maxCardPosByList.set(c.list_id, c.position);
+  }
+
+  const findOrCreateList = (title: string): List => {
+    const cleanTitle = title.trim();
+    const normalized = cleanTitle.toLowerCase();
+    const existing = boardData.lists.find((l) => l.title.trim().toLowerCase() === normalized);
+    if (existing) return existing;
+
+    maxListPos += STEP;
+    const created: List = {
+      id: crypto.randomUUID(),
+      board_id: boardData.board.id,
+      title: cleanTitle,
+      position: maxListPos,
+      created_at: now,
+    };
+    boardData.lists.push(created);
+    addedLists += 1;
+    return created;
+  };
+
+  const appendCard = (listId: string, card: { title: string; description?: string }) => {
+    const nextPos = (maxCardPosByList.get(listId) ?? 0) + STEP;
+    maxCardPosByList.set(listId, nextPos);
+    boardData.cards.push({
+      id: crypto.randomUUID(),
+      list_id: listId,
+      title: card.title.trim(),
+      description: card.description ?? null,
+      position: nextPos,
+      created_at: now,
+    });
+    addedCards += 1;
+  };
+
+  for (const importList of payload.lists ?? []) {
+    const targetList = findOrCreateList(importList.title);
+    for (const card of importList.cards ?? []) {
+      appendCard(targetList.id, card);
+    }
+  }
+
+  if (payload.cards && payload.cards.length > 0) {
+    const defaultList = [...boardData.lists].sort(byPosition)[0] ?? findOrCreateList("Backlog");
+    for (const card of payload.cards) {
+      const targetList = card.list ? findOrCreateList(card.list) : defaultList;
+      appendCard(targetList.id, card);
+    }
+  }
+
+  saveBoardToStorage(targetProjectId, boardData);
+  return { projectId: targetProjectId, addedCards, addedLists };
 }
 
 /** Loads the selected project's board from localStorage (creating a starter one if absent). */

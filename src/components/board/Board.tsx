@@ -1,5 +1,7 @@
-import { useMemo, useRef, useState } from "react";
-import { Link } from "@tanstack/react-router";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import {
   DndContext,
   DragOverlay,
@@ -17,10 +19,12 @@ import {
   horizontalListSortingStrategy,
   sortableKeyboardCoordinates,
 } from "@dnd-kit/sortable";
-import { ArrowLeft, Plus } from "lucide-react";
+import { ArrowLeft, Bot, Check, Copy, Plus } from "lucide-react";
 import {
+  boardQueryKey,
   byPosition,
   getActiveProjectId,
+  importBoardPayload,
   useBoard,
   useBoardActions,
   type Board as BoardType,
@@ -28,15 +32,63 @@ import {
 } from "./board-data";
 import { ListColumn } from "./ListColumn";
 import { CardDetail } from "./CardDetail";
+import { decodeImportPayload } from "@/lib/agent-import";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 export function Board() {
   const projectId = getActiveProjectId();
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const search = useSearch({ strict: false }) as { import?: string; project?: string };
+  const importParam = search.import;
+  const processedImportRef = useRef<string | null>(null);
   const { data, isLoading, error, refetch } = useBoard(projectId);
   const actions = useBoardActions(projectId);
   const [activeCard, setActiveCard] = useState<Card | null>(null);
   const activeSourceList = useRef<string | null>(null);
   const dragJustEnded = useRef(0);
   const [detailCardId, setDetailCardId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!importParam || processedImportRef.current === importParam) return;
+    processedImportRef.current = importParam;
+
+    const payload = decodeImportPayload(importParam);
+    let nextProjectId = projectId;
+
+    if (!payload) {
+      toast.error("Invalid import link — could not decode board data.");
+    } else {
+      const result = importBoardPayload(payload, projectId);
+      nextProjectId = result.projectId;
+      void queryClient.invalidateQueries({ queryKey: boardQueryKey(result.projectId) });
+      const cardLabel = `${result.addedCards} card${result.addedCards === 1 ? "" : "s"}`;
+      const listLabel =
+        result.addedLists > 0
+          ? ` and ${result.addedLists} new list${result.addedLists === 1 ? "" : "s"}`
+          : "";
+      toast.success(`Imported ${cardLabel}${listLabel} into your board.`);
+    }
+
+    void navigate({
+      to: "/board",
+      search: (prev) => {
+        const next = { ...(prev as Record<string, unknown>) };
+        delete next["import"];
+        if (nextProjectId !== projectId && "project" in next) {
+          next["project"] = nextProjectId;
+        }
+        return next;
+      },
+      replace: true,
+    });
+  }, [importParam, navigate, projectId, queryClient]);
 
   const lists = useMemo(() => (data ? [...data.lists].sort(byPosition) : []), [data]);
   const cardsByList = useMemo(() => {
@@ -54,9 +106,7 @@ export function Board() {
   if (isLoading || !data) {
     return (
       <div className="relative z-10 flex h-screen flex-col items-center justify-center gap-3">
-        <p className="text-sm text-muted-foreground">
-          {isLoading ? "Filling the tank…" : ""}
-        </p>
+        <p className="text-sm text-muted-foreground">{isLoading ? "Filling the tank…" : ""}</p>
       </div>
     );
   }
@@ -121,8 +171,7 @@ export function Board() {
       if (card) void actions.persistCardMove(card.list_id, card.list_id);
     } else if (type === "list" && e.over) {
       const overData = e.over.data.current as { type?: string; listId?: string } | undefined;
-      const overListId =
-        overData?.type === "list" ? String(e.over.id) : (overData?.listId ?? null);
+      const overListId = overData?.type === "list" ? String(e.over.id) : (overData?.listId ?? null);
       if (overListId && overListId !== e.active.id) {
         actions.moveListLocal(String(e.active.id), overListId);
         void actions.persistListMove();
@@ -150,10 +199,7 @@ export function Board() {
         onDragEnd={onDragEnd}
       >
         <div className="board-scroll flex flex-1 items-stretch gap-4 overflow-x-auto overflow-y-hidden px-6 pb-6 pt-1">
-          <SortableContext
-            items={lists.map((l) => l.id)}
-            strategy={horizontalListSortingStrategy}
-          >
+          <SortableContext items={lists.map((l) => l.id)} strategy={horizontalListSortingStrategy}>
             {lists.map((list) => (
               <ListColumn
                 key={list.id}
@@ -184,6 +230,7 @@ function BoardHeader({ board, projectId }: { board: BoardType; projectId: string
   const actions = useBoardActions(projectId);
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(board.title);
+  const [agentOpen, setAgentOpen] = useState(false);
 
   const saveTitle = () => {
     setEditing(false);
@@ -222,6 +269,13 @@ function BoardHeader({ board, projectId }: { board: BoardType; projectId: string
         </button>
       )}
       <div className="ml-auto flex items-center gap-3">
+        <button
+          type="button"
+          onClick={() => setAgentOpen(true)}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-primary/20"
+        >
+          <Bot className="h-3.5 w-3.5" /> Connect your agent
+        </button>
         <Link
           to="/"
           className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
@@ -229,7 +283,107 @@ function BoardHeader({ board, projectId }: { board: BoardType; projectId: string
           <ArrowLeft className="h-3.5 w-3.5" /> Projects
         </Link>
       </div>
+      <ConnectAgentDialog open={agentOpen} onOpenChange={setAgentOpen} projectName={board.title} />
     </header>
+  );
+}
+
+function ConnectAgentDialog({
+  open,
+  onOpenChange,
+  projectName,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  projectName: string;
+}) {
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  const endpoint = `${origin}/api/import`;
+
+  const agentPrompt = [
+    `Send my tasks to Shark Board project "${projectName}" by POSTing JSON to:`,
+    endpoint,
+    "",
+    "Minimal JSON schema:",
+    JSON.stringify(
+      {
+        project: projectName,
+        lists: [{ title: "Backlog", cards: [{ title: "Task title", description: "Optional" }] }],
+        cards: [{ list: "In progress", title: "Loose card", description: "Optional" }],
+      },
+      null,
+      2,
+    ),
+    "",
+    "Return the `url` from the JSON response so I can open it in my browser.",
+  ].join("\n");
+
+  const handleCopyPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(agentPrompt);
+      setCopiedPrompt(true);
+      toast.success("Prompt copied for your agent.");
+      setTimeout(() => setCopiedPrompt(false), 2000);
+    } catch {
+      toast.error("Could not access clipboard.");
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="glass border-border text-foreground sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 text-base font-semibold text-foreground">
+            <Bot className="h-4 w-4 text-primary" /> Connect your agent
+          </DialogTitle>
+          <DialogDescription className="text-xs text-muted-foreground">
+            Have any AI agent POST tasks to this endpoint to generate a one-click import link for{" "}
+            <span className="font-medium text-foreground">{projectName}</span>.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-3 text-xs">
+          <div>
+            <p className="mb-1 text-muted-foreground">Import endpoint</p>
+            <code className="block w-full truncate rounded-lg border border-border bg-input/40 px-3 py-2 font-mono text-primary">
+              {endpoint}
+            </code>
+          </div>
+
+          <div>
+            <p className="mb-1 text-muted-foreground">Minimal JSON payload</p>
+            <pre className="overflow-x-auto rounded-lg border border-border bg-input/40 p-3 font-mono text-[11px] leading-relaxed text-foreground">
+              {JSON.stringify(
+                {
+                  project: projectName,
+                  lists: [{ title: "Backlog", cards: [{ title: "Task", description: "Notes" }] }],
+                  cards: [{ list: "In progress", title: "Quick task" }],
+                },
+                null,
+                2,
+              )}
+            </pre>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void handleCopyPrompt()}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+          >
+            {copiedPrompt ? (
+              <>
+                <Check className="h-3.5 w-3.5" /> Copied prompt for your agent
+              </>
+            ) : (
+              <>
+                <Copy className="h-3.5 w-3.5" /> Copy prompt for your agent
+              </>
+            )}
+          </button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
