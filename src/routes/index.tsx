@@ -135,19 +135,6 @@ function Index() {
           )}
         </div>
       </div>
-
-      <p className="relative z-10 mt-6 text-[11px] text-muted-foreground/70">
-        ASCII ocean adapted from{" "}
-        <a
-          href="https://github.com/stackedlol/ascii-sharks"
-          target="_blank"
-          rel="noreferrer"
-          className="underline underline-offset-2 hover:text-foreground"
-        >
-          stackedlol/ascii-sharks
-        </a>{" "}
-        (MIT)
-      </p>
     </main>
   );
 }
