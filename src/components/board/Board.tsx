@@ -1,0 +1,314 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  DndContext,
+  DragOverlay,
+  KeyboardSensor,
+  PointerSensor,
+  closestCorners,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragOverEvent,
+  type DragStartEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  horizontalListSortingStrategy,
+  sortableKeyboardCoordinates,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { LogOut, Plus } from "lucide-react";
+import { localAuth } from "@/lib/auth";
+import {
+  byPosition,
+  useBoard,
+  useBoardActions,
+  type Board,
+  type Card,
+} from "./board-data";
+import { ListColumn } from "./ListColumn";
+import { CardDetail } from "./CardDetail";
+
+export function Board() {
+  const { data, isLoading, error, refetch } = useBoard();
+  const actions = useBoardActions();
+  const [activeCard, setActiveCard] = useState<Card | null>(null);
+  const activeSourceList = useRef<string | null>(null);
+  const dragJustEnded = useRef(0);
+  const [detailCardId, setDetailCardId] = useState<string | null>(null);
+
+  const lists = useMemo(() => (data ? [...data.lists].sort(byPosition) : []), [data]);
+  const cardsByList = useMemo(() => {
+    const map = new Map<string, Card[]>();
+    for (const l of lists) map.set(l.id, []);
+    if (data) for (const c of [...data.cards].sort(byPosition)) map.get(c.list_id)?.push(c);
+    return map;
+  }, [data, lists]);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+
+  if (isLoading || !data) {
+    return (
+      <div className="relative z-10 flex h-screen flex-col items-center justify-center gap-3">
+        <p className="text-sm text-muted-foreground">
+          {isLoading ? "Filling the tank…" : ""}
+        </p>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="relative z-10 flex h-screen flex-col items-center justify-center gap-4 px-4 text-center">
+        <p className="text-sm text-muted-foreground">Your board drifted out of reach.</p>
+        <button
+          onClick={() => void refetch()}
+          className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
+        >
+          Try again
+        </button>
+      </div>
+    );
+  }
+
+  function onDragStart(e: DragStartEvent) {
+    const type = e.active.data.current?.["type"];
+    if (type === "card") {
+      const card = data?.cards.find((c) => c.id === e.active.id);
+      if (card) {
+        setActiveCard(card);
+        activeSourceList.current = card.list_id;
+      }
+    }
+  }
+
+  function onDragOver(e: DragOverEvent) {
+    console.log("DBG over", JSON.stringify(e.over?.id), JSON.stringify(e.over?.data.current), "active", JSON.stringify(e.active.data.current));
+    if (e.active.data.current?.["type"] !== "card" || !e.over) return;
+    const overData = e.over.data.current as { type?: string; listId?: string } | undefined;
+    const activeListId = e.active.data.current?.["listId"] as string | undefined;
+    if (!activeListId) return;
+
+    let toListId: string | null = null;
+    let toIndex = 0;
+    if (overData?.type === "card" && overData.listId) {
+      toListId = overData.listId;
+      if (toListId === activeListId) return;
+      const target = cardsByList.get(toListId) ?? [];
+      const idx = target.findIndex((c) => c.id === e.over!.id);
+      if (idx < 0) return;
+      toIndex = idx;
+    } else if (overData?.type === "list") {
+      toListId = String(e.over.id);
+      if (toListId === activeListId) return;
+      toIndex = cardsByList.get(toListId)?.length ?? 0;
+    } else {
+      return;
+    }
+    actions.moveCardLocal(String(e.active.id), toListId, toIndex);
+    setActiveCard((c) => (c ? { ...c, list_id: toListId! } : c));
+    activeSourceList.current = toListId;
+  }
+
+  function onDragEnd(e: DragEndEvent) {
+    dragJustEnded.current = Date.now();
+    const type = e.active.data.current?.["type"];
+    if (type === "card") {
+      const card = data?.cards.find((c) => c.id === e.active.id);
+      if (card) void actions.persistCardMove(card.list_id, card.list_id);
+    } else if (type === "list" && e.over) {
+      const overData = e.over.data.current as { type?: string; listId?: string } | undefined;
+      const overListId =
+        overData?.type === "list" ? String(e.over.id) : (overData?.listId ?? null);
+      if (overListId && overListId !== e.active.id) {
+        actions.moveListLocal(String(e.active.id), overListId);
+        void actions.persistListMove();
+      }
+    }
+    setActiveCard(null);
+    activeSourceList.current = null;
+  }
+
+  const detailCard = detailCardId ? (data.cards.find((c) => c.id === detailCardId) ?? null) : null;
+  const openCardDetail = (id: string) => {
+    if (Date.now() - dragJustEnded.current < 150) return;
+    setDetailCardId(id);
+  };
+
+  return (
+    <div className="relative z-10 flex h-screen flex-col overflow-hidden">
+      <BoardHeader board={data.board} />
+
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCorners}
+        onDragStart={onDragStart}
+        onDragOver={onDragOver}
+        onDragEnd={onDragEnd}
+      >
+        <div className="board-scroll flex flex-1 items-stretch gap-4 overflow-x-auto overflow-y-hidden px-6 pb-6 pt-1">
+          <SortableContext
+            items={lists.map((l) => l.id)}
+            strategy={horizontalListSortingStrategy}
+          >
+            {lists.map((list) => (
+              <ListColumn
+                key={list.id}
+                list={list}
+                cards={cardsByList.get(list.id) ?? []}
+                onCardClick={openCardDetail}
+              />
+            ))}
+          </SortableContext>
+          <AddListForm onAdd={actions.addList} />
+        </div>
+
+        <DragOverlay dropAnimation={null}>
+          {activeCard ? (
+            <div className="w-64 rotate-2 rounded-lg border border-primary/50 bg-card p-3 text-sm shadow-2xl">
+              {activeCard.title}
+            </div>
+          ) : null}
+        </DragOverlay>
+      </DndContext>
+
+      {detailCard && <CardDetail card={detailCard} onClose={() => setDetailCardId(null)} />}
+    </div>
+  );
+}
+
+function BoardHeader({ board }: { board: Board }) {
+  const actions = useBoardActions();
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const [editing, setEditing] = useState(false);
+  const [title, setTitle] = useState(board.title);
+  const [email, setEmail] = useState<string | null>(null);
+
+  useEffect(() => {
+    void localAuth.getUser().then(({ data }) => setEmail(data.user?.email ?? null));
+  }, []);
+
+  async function signOut() {
+    await queryClient.cancelQueries();
+    queryClient.clear();
+    await localAuth.signOut();
+    await navigate({ to: "/auth", replace: true });
+  }
+
+  const saveTitle = () => {
+    setEditing(false);
+    const t = title.trim();
+    if (t && t !== board.title) void actions.renameBoard(t);
+    else setTitle(board.title);
+  };
+
+  return (
+    <header className="flex items-center gap-4 px-6 py-4">
+      <span className="hidden items-center gap-2 text-sm font-bold tracking-tight text-primary sm:flex">
+        <span aria-hidden="true">{"><(((°>"}</span> Sharkrello
+      </span>
+      {editing ? (
+        <input
+          autoFocus
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          onBlur={saveTitle}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") saveTitle();
+            if (e.key === "Escape") {
+              setTitle(board.title);
+              setEditing(false);
+            }
+          }}
+          className="w-56 rounded-md border border-input bg-input/40 px-2 py-1 text-sm font-semibold outline-none focus:border-primary/60"
+        />
+      ) : (
+        <button
+          onClick={() => setEditing(true)}
+          className="truncate rounded-md px-2 py-1 text-sm font-semibold text-foreground hover:bg-secondary/60"
+          title="Rename board"
+        >
+          {board.title}
+        </button>
+      )}
+      <div className="ml-auto flex items-center gap-3">
+        {email && (
+          <span className="hidden max-w-48 truncate rounded-full border border-border px-3 py-1 text-xs text-muted-foreground md:block">
+            {email}
+          </span>
+        )}
+        <button
+          onClick={() => void signOut()}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:border-destructive/50 hover:text-destructive"
+        >
+          <LogOut className="h-3.5 w-3.5" /> Sign out
+        </button>
+      </div>
+    </header>
+  );
+}
+
+function AddListForm({ onAdd }: { onAdd: (title?: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState("");
+
+  const submit = () => {
+    const t = title.trim();
+    if (t) onAdd(t);
+    setTitle("");
+    setOpen(false);
+  };
+
+  return (
+    <div className="w-72 shrink-0 self-start">
+      {open ? (
+        <div className="glass rounded-xl p-3">
+          <input
+            autoFocus
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") submit();
+              if (e.key === "Escape") {
+                setTitle("");
+                setOpen(false);
+              }
+            }}
+            placeholder="List name…"
+            className="w-full rounded-lg border border-input bg-input/40 px-3 py-2 text-sm outline-none placeholder:text-muted-foreground/60 focus:border-primary/60"
+          />
+          <div className="mt-2 flex items-center gap-2">
+            <button
+              onClick={submit}
+              className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
+            >
+              Add list
+            </button>
+            <button
+              onClick={() => {
+                setTitle("");
+                setOpen(false);
+              }}
+              className="rounded-lg px-2 py-1.5 text-xs text-muted-foreground hover:text-foreground"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          onClick={() => setOpen(true)}
+          className="inline-flex w-full items-center gap-2 rounded-xl border border-dashed border-border px-3 py-3 text-sm text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
+        >
+          <Plus className="h-4 w-4" /> Add another list
+        </button>
+      )}
+    </div>
+  );
+}

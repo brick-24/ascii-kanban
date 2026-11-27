@@ -1,0 +1,197 @@
+@import "tailwindcss" source(none);
+@source "../src";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Design system: "Abyssal terminal" — a deep-ocean dark theme lit by
+ * bioluminescent cyan, set entirely in a monospace face so the UI reads as
+ * part of the ASCII ocean behind it.
+ *
+ * The @theme inline block maps CSS custom properties to Tailwind utility
+ * classes (e.g. --color-primary -> bg-primary, text-primary).
+ * All colors MUST use oklch format.
+ */
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --radius-3xl: calc(var(--radius) + 12px);
+  --radius-4xl: calc(var(--radius) + 16px);
+  --font-mono: var(--font-mono);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-ring-offset-background: var(--background);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+:root {
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --radius: 0.75rem;
+  --background: oklch(0.17 0.04 255);
+  --foreground: oklch(0.93 0.02 210);
+  --card: oklch(0.23 0.045 258);
+  --card-foreground: oklch(0.93 0.02 210);
+  --popover: oklch(0.21 0.045 258);
+  --popover-foreground: oklch(0.93 0.02 210);
+  --primary: oklch(0.83 0.135 197);
+  --primary-foreground: oklch(0.2 0.06 255);
+  --secondary: oklch(0.29 0.05 258);
+  --secondary-foreground: oklch(0.9 0.025 210);
+  --muted: oklch(0.27 0.045 258);
+  --muted-foreground: oklch(0.7 0.03 220);
+  --accent: oklch(0.78 0.115 168);
+  --accent-foreground: oklch(0.2 0.06 255);
+  --destructive: oklch(0.63 0.2 25);
+  --destructive-foreground: oklch(0.97 0.005 210);
+  --border: oklch(0.6 0.04 220 / 22%);
+  --input: oklch(0.45 0.05 240 / 45%);
+  --ring: oklch(0.83 0.135 197);
+  --chart-1: oklch(0.83 0.135 197);
+  --chart-2: oklch(0.78 0.115 168);
+  --chart-3: oklch(0.6 0.15 250);
+  --chart-4: oklch(0.8 0.12 90);
+  --chart-5: oklch(0.65 0.18 25);
+  --sidebar: oklch(0.23 0.045 258);
+  --sidebar-foreground: oklch(0.93 0.02 210);
+  --sidebar-primary: oklch(0.83 0.135 197);
+  --sidebar-primary-foreground: oklch(0.2 0.06 255);
+  --sidebar-accent: oklch(0.29 0.05 258);
+  --sidebar-accent-foreground: oklch(0.93 0.02 210);
+  --sidebar-border: oklch(0.6 0.04 220 / 22%);
+  --sidebar-ring: oklch(0.83 0.135 197);
+}
+
+.dark {
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --background: oklch(0.17 0.04 255);
+  --foreground: oklch(0.93 0.02 210);
+  --card: oklch(0.23 0.045 258);
+  --card-foreground: oklch(0.93 0.02 210);
+  --popover: oklch(0.21 0.045 258);
+  --popover-foreground: oklch(0.93 0.02 210);
+  --primary: oklch(0.83 0.135 197);
+  --primary-foreground: oklch(0.2 0.06 255);
+  --secondary: oklch(0.29 0.05 258);
+  --secondary-foreground: oklch(0.9 0.025 210);
+  --muted: oklch(0.27 0.045 258);
+  --muted-foreground: oklch(0.7 0.03 220);
+  --accent: oklch(0.78 0.115 168);
+  --accent-foreground: oklch(0.2 0.06 255);
+  --destructive: oklch(0.63 0.2 25);
+  --destructive-foreground: oklch(0.97 0.005 210);
+  --border: oklch(0.6 0.04 220 / 22%);
+  --input: oklch(0.45 0.05 240 / 45%);
+  --ring: oklch(0.83 0.135 197);
+  --chart-1: oklch(0.83 0.135 197);
+  --chart-2: oklch(0.78 0.115 168);
+  --chart-3: oklch(0.6 0.15 250);
+  --chart-4: oklch(0.8 0.12 90);
+  --chart-5: oklch(0.65 0.18 25);
+  --sidebar: oklch(0.23 0.045 258);
+  --sidebar-foreground: oklch(0.93 0.02 210);
+  --sidebar-primary: oklch(0.83 0.135 197);
+  --sidebar-primary-foreground: oklch(0.2 0.06 255);
+  --sidebar-accent: oklch(0.29 0.05 258);
+  --sidebar-accent-foreground: oklch(0.93 0.02 210);
+  --sidebar-border: oklch(0.6 0.04 220 / 22%);
+  --sidebar-ring: oklch(0.83 0.135 197);
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+
+  html {
+    color-scheme: dark;
+  }
+
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-mono);
+  }
+
+  ::selection {
+    background: color-mix(in oklab, var(--primary) 35%, transparent);
+  }
+}
+
+@layer components {
+  /* Frosted panel that lets the ASCII ocean show through */
+  .glass {
+    background: color-mix(in oklab, var(--card) 72%, transparent);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid var(--border);
+  }
+
+  /* Softens the pure-black canvas toward the ocean navy with a vignette */
+  .ocean-tint {
+    background:
+      radial-gradient(
+        120% 90% at 50% 0%,
+        transparent 35%,
+        color-mix(in oklab, var(--background) 55%, transparent) 100%
+      ),
+      linear-gradient(
+        color-mix(in oklab, var(--background) 14%, transparent),
+        color-mix(in oklab, var(--background) 14%, transparent)
+      );
+  }
+
+  /* Extra dimming for dense UI surfaces (the board) */
+  .ocean-dim {
+    background: color-mix(in oklab, var(--background) 45%, transparent);
+  }
+
+  .board-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklab, var(--foreground) 18%, transparent) transparent;
+  }
+  .board-scroll::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  .board-scroll::-webkit-scrollbar-thumb {
+    background: color-mix(in oklab, var(--foreground) 18%, transparent);
+    border-radius: 8px;
+  }
+  .board-scroll::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
