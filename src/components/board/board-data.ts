@@ -1,6 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { localAuth } from "@/lib/auth";
+
+export type Project = {
+  id: string;
+  title: string;
+  created_at: string;
+};
 
 export type Board = {
   id: string;
@@ -32,80 +37,211 @@ export type BoardData = {
   cards: Card[];
 };
 
-export const BOARD_KEY = ["board"] as const;
+export const boardQueryKey = (projectId: string) => ["board", projectId] as const;
+
 const STEP = 1000;
-const STORAGE_PREFIX = "sharkrello_board_data_";
+const PROJECTS_KEY = "shark_board_projects";
+const ACTIVE_PROJECT_KEY = "shark_board_active_project_id";
+const STORAGE_PREFIX = "shark_board_project_data_";
+const LEGACY_GUEST_KEY = "shark_board_data_guest";
+const DEFAULT_PROJECT_ID = "board_main";
 
 export const byPosition = (a: { position: number }, b: { position: number }) =>
   a.position - b.position;
 
-function getDefaultBoardData(ownerId: string): BoardData {
-  const boardId = "board_main";
+function getDefaultBoardData(projectId: string, title = "My Ocean Board"): BoardData {
   const now = new Date().toISOString();
+  const isStarter = projectId === DEFAULT_PROJECT_ID;
+  const list1Id = isStarter ? "list_1" : `${projectId}_list_1`;
+  const list2Id = isStarter ? "list_2" : `${projectId}_list_2`;
+  const list3Id = isStarter ? "list_3" : `${projectId}_list_3`;
+
   return {
     board: {
-      id: boardId,
-      title: "My Ocean Board",
-      owner_id: ownerId,
+      id: projectId,
+      title,
+      owner_id: "local",
       created_at: now,
     },
     lists: [
-      { id: "list_1", board_id: boardId, title: "Backlog", position: STEP, created_at: now },
+      { id: list1Id, board_id: projectId, title: "Backlog", position: STEP, created_at: now },
       {
-        id: "list_2",
-        board_id: boardId,
+        id: list2Id,
+        board_id: projectId,
         title: "In progress",
         position: STEP * 2,
         created_at: now,
       },
-      { id: "list_3", board_id: boardId, title: "Done", position: STEP * 3, created_at: now },
+      { id: list3Id, board_id: projectId, title: "Done", position: STEP * 3, created_at: now },
     ],
-    cards: [
-      {
-        id: "card_1",
-        list_id: "list_1",
-        title: "Track pelagic shark migrations",
-        description: "Monitor acoustic tags and satellite telemetry along the reef edge.",
-        position: STEP,
-        created_at: now,
-      },
-      {
-        id: "card_2",
-        list_id: "list_1",
-        title: "Calibrate sonar buoys",
-        description: "Verify sonar ping latency and depth telemetry.",
-        position: STEP * 2,
-        created_at: now,
-      },
-      {
-        id: "card_3",
-        list_id: "list_2",
-        title: "Map abyssal benthic trench (4000m)",
-        description: "Survey hydrothermal vents and deep currents.",
-        position: STEP,
-        created_at: now,
-      },
-      {
-        id: "card_4",
-        list_id: "list_3",
-        title: "Deploy ASCII submersible drone",
-        description: "Submersible deployed and streaming live ASCII frames.",
-        position: STEP,
-        created_at: now,
-      },
-    ],
+    cards: isStarter
+      ? [
+        {
+          id: "card_1",
+          list_id: list1Id,
+          title: "Track pelagic shark migrations",
+          description: "Monitor acoustic tags and satellite telemetry along the reef edge.",
+          position: STEP,
+          created_at: now,
+        },
+        {
+          id: "card_2",
+          list_id: list1Id,
+          title: "Calibrate sonar buoys",
+          description: "Verify sonar ping latency and depth telemetry.",
+          position: STEP * 2,
+          created_at: now,
+        },
+        {
+          id: "card_3",
+          list_id: list2Id,
+          title: "Map abyssal benthic trench (4000m)",
+          description: "Survey hydrothermal vents and deep currents.",
+          position: STEP,
+          created_at: now,
+        },
+        {
+          id: "card_4",
+          list_id: list3Id,
+          title: "Deploy ASCII submersible drone",
+          description: "Submersible deployed and streaming live ASCII frames.",
+          position: STEP,
+          created_at: now,
+        },
+      ]
+      : [],
   };
 }
 
-function getStorageKey(ownerId: string): string {
-  return `${STORAGE_PREFIX}${ownerId || "guest"}`;
+function getStorageKey(projectId: string): string {
+  return `${STORAGE_PREFIX}${projectId || DEFAULT_PROJECT_ID}`;
 }
 
-export function loadBoardFromStorage(ownerId: string): BoardData {
-  if (typeof window === "undefined") {
-    return getDefaultBoardData(ownerId);
+function saveProjectsIndex(projects: Project[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(PROJECTS_KEY, JSON.stringify(projects));
+  } catch (err) {
+    console.error("Error saving projects to localStorage:", err);
   }
-  const key = getStorageKey(ownerId);
+}
+
+/** Lists all saved projects, seeding a starter project on first visit. */
+export function listProjects(): Project[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(PROJECTS_KEY);
+    if (raw !== null) {
+      const parsed = JSON.parse(raw) as Project[];
+      if (Array.isArray(parsed)) return parsed;
+    }
+
+    // Migrate legacy single-board guest storage if present.
+    const legacyRaw = window.localStorage.getItem(LEGACY_GUEST_KEY);
+    if (legacyRaw) {
+      const legacy = JSON.parse(legacyRaw) as BoardData;
+      if (legacy?.board) {
+        const migrated: Project = {
+          id: legacy.board.id || DEFAULT_PROJECT_ID,
+          title: legacy.board.title || "My Ocean Board",
+          created_at: legacy.board.created_at || new Date().toISOString(),
+        };
+        saveBoardToStorage(migrated.id, legacy);
+        saveProjectsIndex([migrated]);
+        return [migrated];
+      }
+    }
+  } catch (err) {
+    console.error("Error reading projects from localStorage:", err);
+  }
+
+  const starterData = getDefaultBoardData(DEFAULT_PROJECT_ID);
+  const starter: Project = {
+    id: starterData.board.id,
+    title: starterData.board.title,
+    created_at: starterData.board.created_at,
+  };
+  saveBoardToStorage(starter.id, starterData);
+  saveProjectsIndex([starter]);
+  return [starter];
+}
+
+/** Resolves the active project id from URL search params or localStorage. */
+export function getActiveProjectId(): string {
+  if (typeof window === "undefined") return DEFAULT_PROJECT_ID;
+  const projects = listProjects();
+
+  const paramId = new URLSearchParams(window.location.search).get("project");
+  if (paramId && projects.some((p) => p.id === paramId)) {
+    setActiveProjectId(paramId);
+    return paramId;
+  }
+
+  const stored = window.localStorage.getItem(ACTIVE_PROJECT_KEY);
+  if (stored && projects.some((p) => p.id === stored)) {
+    return stored;
+  }
+
+  const fallback = projects[0]?.id ?? DEFAULT_PROJECT_ID;
+  if (projects.length > 0) setActiveProjectId(fallback);
+  return fallback;
+}
+
+export function setActiveProjectId(projectId: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(ACTIVE_PROJECT_KEY, projectId);
+  } catch (err) {
+    console.error("Error saving active project id:", err);
+  }
+}
+
+/** Creates a new project with default lists, sets it active, and returns it. */
+export function createProject(title: string): Project {
+  const cleanTitle = title.trim() || "Untitled Project";
+  const id = crypto.randomUUID();
+  const boardData = getDefaultBoardData(id, cleanTitle);
+  const project: Project = {
+    id,
+    title: cleanTitle,
+    created_at: boardData.board.created_at,
+  };
+  saveBoardToStorage(id, boardData);
+  const next = [...listProjects(), project];
+  saveProjectsIndex(next);
+  setActiveProjectId(id);
+  return project;
+}
+
+/** Deletes a project and its board data from localStorage. */
+export function deleteProject(projectId: string): Project[] {
+  const next = listProjects().filter((p) => p.id !== projectId);
+  saveProjectsIndex(next);
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.removeItem(getStorageKey(projectId));
+      if (window.localStorage.getItem(ACTIVE_PROJECT_KEY) === projectId) {
+        if (next[0]) window.localStorage.setItem(ACTIVE_PROJECT_KEY, next[0].id);
+        else window.localStorage.removeItem(ACTIVE_PROJECT_KEY);
+      }
+    } catch (err) {
+      console.error("Error deleting project from localStorage:", err);
+    }
+  }
+  return next;
+}
+
+function renameProjectInIndex(projectId: string, title: string): void {
+  const projects = listProjects();
+  if (!projects.some((p) => p.id === projectId)) return;
+  saveProjectsIndex(projects.map((p) => (p.id === projectId ? { ...p, title } : p)));
+}
+
+export function loadBoardFromStorage(projectId: string): BoardData {
+  if (typeof window === "undefined") {
+    return getDefaultBoardData(projectId);
+  }
+  const key = getStorageKey(projectId);
   try {
     const raw = window.localStorage.getItem(key);
     if (raw) {
@@ -117,14 +253,15 @@ export function loadBoardFromStorage(ownerId: string): BoardData {
   } catch (err) {
     console.error("Error reading board from localStorage:", err);
   }
-  const initial = getDefaultBoardData(ownerId);
-  saveBoardToStorage(ownerId, initial);
+  const title = listProjects().find((p) => p.id === projectId)?.title ?? "My Ocean Board";
+  const initial = getDefaultBoardData(projectId, title);
+  saveBoardToStorage(projectId, initial);
   return initial;
 }
 
-export function saveBoardToStorage(ownerId: string, data: BoardData): void {
+export function saveBoardToStorage(projectId: string, data: BoardData): void {
   if (typeof window === "undefined") return;
-  const key = getStorageKey(ownerId);
+  const key = getStorageKey(projectId);
   try {
     window.localStorage.setItem(key, JSON.stringify(data));
   } catch (err) {
@@ -132,37 +269,37 @@ export function saveBoardToStorage(ownerId: string, data: BoardData): void {
   }
 }
 
-/** Loads the user's board from localStorage (creating a starter one if absent) */
-export function useBoard() {
+/** Loads the selected project's board from localStorage (creating a starter one if absent). */
+export function useBoard(projectId?: string) {
+  const resolvedId = projectId ?? getActiveProjectId();
   return useQuery<BoardData>({
-    queryKey: BOARD_KEY,
+    queryKey: boardQueryKey(resolvedId),
     staleTime: 60_000,
-    queryFn: async () => {
-      const { data: userResp } = await localAuth.getUser();
-      const ownerId = userResp.user?.id ?? "guest";
-      return loadBoardFromStorage(ownerId);
-    },
+    queryFn: async () => loadBoardFromStorage(resolvedId),
   });
 }
 
 /**
  * Board mutations with optimistic cache updates persisted to browser localStorage.
  */
-export function useBoardActions() {
+export function useBoardActions(projectId?: string) {
   const qc = useQueryClient();
+  const resolvedId = projectId ?? getActiveProjectId();
+  const queryKey = boardQueryKey(resolvedId);
 
   const patch = (updater: (d: BoardData) => BoardData) =>
-    qc.setQueryData<BoardData>(BOARD_KEY, (d) => {
+    qc.setQueryData<BoardData>(queryKey, (d) => {
       if (!d) return d;
       const next = updater(d);
-      saveBoardToStorage(next.board.owner_id, next);
+      saveBoardToStorage(resolvedId, next);
       return next;
     });
 
   const fail = () => {
     toast.error("That change didn't stick — reloading your board.");
-    void qc.invalidateQueries({ queryKey: BOARD_KEY });
+    void qc.invalidateQueries({ queryKey });
   };
+  void fail;
 
   /** Optimistically move a card (across lists) and renumber affected lists. */
   const moveCardLocal = (cardId: string, toListId: string, toIndex: number) => {
@@ -190,7 +327,7 @@ export function useBoardActions() {
   };
 
   const addList = async (title = "New list") => {
-    const d = qc.getQueryData<BoardData>(BOARD_KEY);
+    const d = qc.getQueryData<BoardData>(queryKey);
     if (!d) return;
     const position = (d.lists.length ? Math.max(...d.lists.map((l) => l.position)) : 0) + STEP;
     const id = crypto.randomUUID();
@@ -235,7 +372,7 @@ export function useBoardActions() {
   };
 
   const addCard = async (listId: string, title: string) => {
-    const d = qc.getQueryData<BoardData>(BOARD_KEY);
+    const d = qc.getQueryData<BoardData>(queryKey);
     if (!d) return;
     const siblings = d.cards.filter((c) => c.list_id === listId);
     const position = (siblings.length ? Math.max(...siblings.map((c) => c.position)) : 0) + STEP;
@@ -266,6 +403,7 @@ export function useBoardActions() {
 
   const renameBoard = async (title: string) => {
     patch((cur) => ({ ...cur, board: cur.board ? { ...cur.board, title } : cur.board }));
+    renameProjectInIndex(resolvedId, title);
   };
 
   return {

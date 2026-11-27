@@ -6,13 +6,13 @@ import { localAuth } from "@/lib/auth";
 export const Route = createFileRoute("/reset-password")({
   head: () => ({
     meta: [
-      { title: "Reset password · Sharkrello" },
+      { title: "Reset password · Shark Board" },
       {
         name: "description",
-        content: "Set a new password for your Sharkrello account.",
+        content: "Set a new password for your Shark Board account.",
       },
-      { property: "og:title", content: "Reset password · Sharkrello" },
-      { property: "og:description", content: "Set a new password for your Sharkrello account." },
+      { property: "og:title", content: "Reset password · Shark Board" },
+      { property: "og:description", content: "Set a new password for your Shark Board account." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],

@@ -1,4 +1,4 @@
-# Sharkrello
+# Shark Board
 
 A Kanban board drifting through a living ocean of ASCII sharks, rays, and fish.
 

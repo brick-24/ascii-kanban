@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "@tanstack/react-router";
-import { useQueryClient } from "@tanstack/react-query";
+import { useMemo, useRef, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import {
   DndContext,
   DragOverlay,
@@ -17,23 +16,23 @@ import {
   SortableContext,
   horizontalListSortingStrategy,
   sortableKeyboardCoordinates,
-  verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
-import { LogOut, Plus } from "lucide-react";
-import { localAuth } from "@/lib/auth";
+import { ArrowLeft, Plus } from "lucide-react";
 import {
   byPosition,
+  getActiveProjectId,
   useBoard,
   useBoardActions,
-  type Board,
+  type Board as BoardType,
   type Card,
 } from "./board-data";
 import { ListColumn } from "./ListColumn";
 import { CardDetail } from "./CardDetail";
 
 export function Board() {
-  const { data, isLoading, error, refetch } = useBoard();
-  const actions = useBoardActions();
+  const projectId = getActiveProjectId();
+  const { data, isLoading, error, refetch } = useBoard(projectId);
+  const actions = useBoardActions(projectId);
   const [activeCard, setActiveCard] = useState<Card | null>(null);
   const activeSourceList = useRef<string | null>(null);
   const dragJustEnded = useRef(0);
@@ -88,7 +87,6 @@ export function Board() {
   }
 
   function onDragOver(e: DragOverEvent) {
-    console.log("DBG over", JSON.stringify(e.over?.id), JSON.stringify(e.over?.data.current), "active", JSON.stringify(e.active.data.current));
     if (e.active.data.current?.["type"] !== "card" || !e.over) return;
     const overData = e.over.data.current as { type?: string; listId?: string } | undefined;
     const activeListId = e.active.data.current?.["listId"] as string | undefined;
@@ -142,7 +140,7 @@ export function Board() {
 
   return (
     <div className="relative z-10 flex h-screen flex-col overflow-hidden">
-      <BoardHeader board={data.board} />
+      <BoardHeader key={data.board.id} board={data.board} projectId={projectId} />
 
       <DndContext
         sensors={sensors}
@@ -182,24 +180,10 @@ export function Board() {
   );
 }
 
-function BoardHeader({ board }: { board: Board }) {
-  const actions = useBoardActions();
-  const queryClient = useQueryClient();
-  const navigate = useNavigate();
+function BoardHeader({ board, projectId }: { board: BoardType; projectId: string }) {
+  const actions = useBoardActions(projectId);
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(board.title);
-  const [email, setEmail] = useState<string | null>(null);
-
-  useEffect(() => {
-    void localAuth.getUser().then(({ data }) => setEmail(data.user?.email ?? null));
-  }, []);
-
-  async function signOut() {
-    await queryClient.cancelQueries();
-    queryClient.clear();
-    await localAuth.signOut();
-    await navigate({ to: "/auth", replace: true });
-  }
 
   const saveTitle = () => {
     setEditing(false);
@@ -211,7 +195,7 @@ function BoardHeader({ board }: { board: Board }) {
   return (
     <header className="flex items-center gap-4 px-6 py-4">
       <span className="hidden items-center gap-2 text-sm font-bold tracking-tight text-primary sm:flex">
-        <span aria-hidden="true">{"><(((°>"}</span> Sharkrello
+        <span aria-hidden="true">{"><(((°>"}</span> Shark Board
       </span>
       {editing ? (
         <input
@@ -238,17 +222,12 @@ function BoardHeader({ board }: { board: Board }) {
         </button>
       )}
       <div className="ml-auto flex items-center gap-3">
-        {email && (
-          <span className="hidden max-w-48 truncate rounded-full border border-border px-3 py-1 text-xs text-muted-foreground md:block">
-            {email}
-          </span>
-        )}
-        <button
-          onClick={() => void signOut()}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:border-destructive/50 hover:text-destructive"
+        <Link
+          to="/"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
         >
-          <LogOut className="h-3.5 w-3.5" /> Sign out
-        </button>
+          <ArrowLeft className="h-3.5 w-3.5" /> Projects
+        </Link>
       </div>
     </header>
   );

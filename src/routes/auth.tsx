@@ -1,3 +1,13 @@
+import { createFileRoute, redirect } from "@tanstack/react-router";
+
+// Sign-in page is disabled; redirect /auth to the project selector at /.
+export const Route = createFileRoute("/auth")({
+  beforeLoad: () => {
+    throw redirect({ to: "/" });
+  },
+});
+
+/*
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
 import { AsciiBackground } from "@/components/ascii-ocean/AsciiBackground";
@@ -7,15 +17,15 @@ import { Compass } from "lucide-react";
 export const Route = createFileRoute("/auth")({
   head: () => ({
     meta: [
-      { title: "Sign in · Sharkrello" },
+      { title: "Sign in · Shark Board" },
       {
         name: "description",
-        content: "Sign in to Sharkrello — kanban boards drifting through an ASCII ocean.",
+        content: "Sign in to Shark Board — kanban boards drifting through an ASCII ocean.",
       },
-      { property: "og:title", content: "Sign in · Sharkrello" },
+      { property: "og:title", content: "Sign in · Shark Board" },
       {
         property: "og:description",
-        content: "Sign in to Sharkrello — kanban boards drifting through an ASCII ocean.",
+        content: "Sign in to Shark Board — kanban boards drifting through an ASCII ocean.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -104,7 +114,7 @@ function AuthPage() {
           {forgot
             ? "Enter your email to set a new password."
             : mode === "signin"
-              ? "Sign in to your Sharkrello local board"
+              ? "Sign in to your Shark Board local board"
               : "Create an account stored locally in your browser"}
         </p>
 
@@ -203,3 +213,4 @@ function AuthPage() {
     </main>
   );
 }
+*/

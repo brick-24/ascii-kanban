@@ -1,13 +1,7 @@
-import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
-import { localAuth } from "@/lib/auth";
+import { createFileRoute, Outlet } from "@tanstack/react-router";
 
+// Auth guard bypassed: users go straight to /board without signing in.
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
-  beforeLoad: async () => {
-    const {
-      data: { user },
-    } = await localAuth.getUser();
-    if (!user) throw redirect({ to: "/auth" });
-  },
   component: () => <Outlet />,
 });

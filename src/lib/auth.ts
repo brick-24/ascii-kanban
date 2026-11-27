@@ -15,8 +15,8 @@ type AuthListener = (
   session: LocalSession | null,
 ) => void;
 
-const SESSION_KEY = "sharkrello_session";
-const USERS_KEY = "sharkrello_users";
+const SESSION_KEY = "shark_board_session";
+const USERS_KEY = "shark_board_users";
 
 function getStorage(): Storage | null {
   if (typeof window === "undefined") return null;
@@ -133,7 +133,7 @@ export const localAuth = {
     data: { user: LocalUser; session: LocalSession };
     error: null;
   }> => {
-    return localAuth.signInWithPassword({ email: "guest@sharkrello.sea" });
+    return localAuth.signInWithPassword({ email: "guest@sharkboard.sea" });
   },
 
   signOut: async (): Promise<{ error: null }> => {
