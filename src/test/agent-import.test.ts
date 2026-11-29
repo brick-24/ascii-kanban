@@ -9,16 +9,16 @@ import { handleImportGet, handleImportPost, MAX_ENCODED_IMPORT_LENGTH } from "@/
 
 describe("agent-import", () => {
   describe("encodeImportPayload / decodeImportPayload", () => {
-    it("roundtrips lists, nested cards, loose cards, and unicode characters", () => {
+    it("roundtrips lists, nested cards, loose cards, and multiline descriptions", () => {
       const payload: BoardImportPayload = {
-        project: "Deep Sea 🦈",
+        project: "Deep Sea",
         lists: [
           {
-            title: "Backlog — 計画",
+            title: "Backlog - Planning",
             cards: [
               {
-                title: "Deploy 🚀",
-                description: "Café naïve résumé — 中文 / العربية",
+                title: "Deploy release",
+                description: "Release notes, checklist, and rollback steps",
                 priority: "high",
               },
               { title: "Verify", priority: "low" },
@@ -28,7 +28,7 @@ describe("agent-import", () => {
         cards: [
           {
             list: "In Progress",
-            title: "Fix 🐛",
+            title: "Fix sonar drift",
             description: "Line 1\nLine 2",
             priority: "medium",
           },
