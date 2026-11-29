@@ -23,11 +23,15 @@ export type List = {
   created_at: string;
 };
 
+export type Priority = "low" | "medium" | "high";
+export const PRIORITY_LEVELS: readonly Priority[] = ["low", "medium", "high"] as const;
+
 export type Card = {
   id: string;
   list_id: string;
   title: string;
   description: string | null;
+  priority?: Priority | null;
   position: number;
   created_at: string;
 };
@@ -82,6 +86,7 @@ function getDefaultBoardData(projectId: string, title = "My Ocean Board"): Board
             list_id: list1Id,
             title: "Track pelagic shark migrations",
             description: "Monitor acoustic tags and satellite telemetry along the reef edge.",
+            priority: "high",
             position: STEP,
             created_at: now,
           },
@@ -90,6 +95,7 @@ function getDefaultBoardData(projectId: string, title = "My Ocean Board"): Board
             list_id: list1Id,
             title: "Calibrate sonar buoys",
             description: "Verify sonar ping latency and depth telemetry.",
+            priority: "medium",
             position: STEP * 2,
             created_at: now,
           },
@@ -98,6 +104,7 @@ function getDefaultBoardData(projectId: string, title = "My Ocean Board"): Board
             list_id: list2Id,
             title: "Map abyssal benthic trench (4000m)",
             description: "Survey hydrothermal vents and deep currents.",
+            priority: "high",
             position: STEP,
             created_at: now,
           },
@@ -106,6 +113,7 @@ function getDefaultBoardData(projectId: string, title = "My Ocean Board"): Board
             list_id: list3Id,
             title: "Deploy ASCII submersible drone",
             description: "Submersible deployed and streaming live ASCII frames.",
+            priority: "low",
             position: STEP,
             created_at: now,
           },
@@ -337,7 +345,10 @@ export function importBoardPayload(
     return created;
   };
 
-  const appendCard = (listId: string, card: { title: string; description?: string }) => {
+  const appendCard = (
+    listId: string,
+    card: { title: string; description?: string; priority?: Priority },
+  ) => {
     const nextPos = (maxCardPosByList.get(listId) ?? 0) + STEP;
     maxCardPosByList.set(listId, nextPos);
     boardData.cards.push({
@@ -345,6 +356,7 @@ export function importBoardPayload(
       list_id: listId,
       title: card.title.trim(),
       description: card.description ?? null,
+      priority: card.priority ?? null,
       position: nextPos,
       created_at: now,
     });
@@ -472,7 +484,11 @@ export function useBoardActions(projectId?: string) {
     // Already saved to localStorage in patch()
   };
 
-  const addCard = async (listId: string, title: string) => {
+  const addCard = async (
+    listId: string,
+    title: string,
+    options?: { description?: string | null; priority?: Priority | null },
+  ) => {
     const d = qc.getQueryData<BoardData>(queryKey);
     if (!d) return;
     const siblings = d.cards.filter((c) => c.list_id === listId);
@@ -483,14 +499,22 @@ export function useBoardActions(projectId?: string) {
       ...dd,
       cards: [
         ...dd.cards,
-        { id, list_id: listId, title, description: null, position, created_at: now },
+        {
+          id,
+          list_id: listId,
+          title,
+          description: options?.description ?? null,
+          priority: options?.priority ?? null,
+          position,
+          created_at: now,
+        },
       ],
     }));
   };
 
   const updateCard = async (
     id: string,
-    changes: { title?: string; description?: string | null },
+    changes: { title?: string; description?: string | null; priority?: Priority | null },
   ) => {
     patch((d) => ({
       ...d,

@@ -22,6 +22,7 @@ export function handleImportGet(request: Request): Response {
             {
               title: "string (required)",
               description: "string (optional)",
+              priority: "low | medium | high (optional)",
             },
           ],
         },
@@ -31,10 +32,11 @@ export function handleImportGet(request: Request): Response {
           list: "string (optional) - target list title, defaults to first list",
           title: "string (required)",
           description: "string (optional)",
+          priority: "low | medium | high (optional)",
         },
       ],
     },
-    exampleCurl: `curl -X POST ${endpoint} -H "Content-Type: application/json" -d '{"project":"Launch","lists":[{"title":"Backlog","cards":[{"title":"Ship v1","description":"Deploy to Vercel"}]}]}'`,
+    exampleCurl: `curl -X POST ${endpoint} -H "Content-Type: application/json" -d '{"project":"Launch","lists":[{"title":"Backlog","cards":[{"title":"Ship v1","description":"Deploy to Vercel","priority":"high"}]}]}'`,
   });
 }
 

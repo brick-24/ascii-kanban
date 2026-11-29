@@ -3,7 +3,8 @@ import { useSortable } from "@dnd-kit/sortable";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { X } from "lucide-react";
-import { useBoardActions, type Card, type List } from "./board-data";
+import { useBoardActions, type Card, type List, type Priority } from "./board-data";
+import { PriorityBadge, PriorityPicker } from "./PriorityBadge";
 
 export function ListColumn({
   list,
@@ -131,6 +132,11 @@ function BoardCard({ card, onOpen }: { card: Card; onOpen: () => void }) {
         isDragging ? "opacity-40" : ""
       }`}
     >
+      {card.priority && (
+        <div className="mb-1.5">
+          <PriorityBadge priority={card.priority} />
+        </div>
+      )}
       <p className="break-words">{card.title}</p>
       {card.description && (
         <p className="mt-1.5 line-clamp-2 text-xs text-muted-foreground">{card.description}</p>
@@ -143,34 +149,77 @@ function CardComposer({ listId }: { listId: string }) {
   const actions = useBoardActions();
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [priority, setPriority] = useState<Priority | null>(null);
+  const titleRef = useRef<HTMLInputElement>(null);
+
+  const resetAndClose = () => {
+    setTitle("");
+    setDescription("");
+    setPriority(null);
+    setOpen(false);
+  };
+
+  const submitCard = () => {
+    const trimmedTitle = title.trim();
+    if (!trimmedTitle) {
+      resetAndClose();
+      return;
+    }
+    const trimmedDescription = description.trim();
+    void actions.addCard(listId, trimmedTitle, {
+      description: trimmedDescription || null,
+      priority,
+    });
+    setTitle("");
+    setDescription("");
+    setPriority(null);
+    titleRef.current?.focus();
+  };
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const t = title.trim();
-    if (t) void actions.addCard(listId, t);
-    setTitle("");
-    if (!t) setOpen(false);
+    submitCard();
   };
 
   return (
     <div className="px-3 pb-3 pt-1">
       {open ? (
-        <form onSubmit={submit}>
-          <textarea
+        <form onSubmit={submit} className="space-y-1.5">
+          <input
+            ref={titleRef}
+            type="text"
             autoFocus
-            rows={2}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                setTitle("");
-                setOpen(false);
+              if (e.key === "Enter") {
+                e.preventDefault();
+                submitCard();
+              } else if (e.key === "Escape") {
+                resetAndClose();
               }
             }}
             placeholder="Enter a title for this card…"
-            className="w-full resize-none rounded-lg border border-input bg-input/40 p-2 text-sm outline-none placeholder:text-muted-foreground/60 focus:border-primary/60"
+            className="w-full rounded-lg border border-input bg-input/40 px-2.5 py-1.5 text-sm outline-none placeholder:text-muted-foreground/60 focus:border-primary/60"
           />
-          <div className="mt-1.5 flex items-center gap-2">
+          <textarea
+            rows={2}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault();
+                submitCard();
+              } else if (e.key === "Escape") {
+                resetAndClose();
+              }
+            }}
+            placeholder="Add a description (optional)…"
+            className="w-full resize-none rounded-lg border border-input bg-input/40 px-2.5 py-1.5 text-xs outline-none placeholder:text-muted-foreground/60 focus:border-primary/60"
+          />
+          <PriorityPicker compact value={priority} onChange={setPriority} />
+          <div className="flex items-center gap-2 pt-0.5">
             <button
               type="submit"
               className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
@@ -179,10 +228,7 @@ function CardComposer({ listId }: { listId: string }) {
             </button>
             <button
               type="button"
-              onClick={() => {
-                setTitle("");
-                setOpen(false);
-              }}
+              onClick={resetAndClose}
               aria-label="Cancel"
               className="rounded-lg p-1.5 text-muted-foreground hover:text-foreground"
             >

@@ -32,6 +32,7 @@ import {
 } from "./board-data";
 import { ListColumn } from "./ListColumn";
 import { CardDetail } from "./CardDetail";
+import { PriorityBadge } from "./PriorityBadge";
 import { decodeImportPayload } from "@/lib/agent-import";
 import {
   Dialog,
@@ -215,7 +216,12 @@ export function Board() {
         <DragOverlay dropAnimation={null}>
           {activeCard ? (
             <div className="w-64 rotate-2 rounded-lg border border-primary/50 bg-card p-3 text-sm shadow-2xl">
-              {activeCard.title}
+              {activeCard.priority && (
+                <div className="mb-1.5">
+                  <PriorityBadge priority={activeCard.priority} />
+                </div>
+              )}
+              <p className="break-words">{activeCard.title}</p>
             </div>
           ) : null}
         </DragOverlay>
@@ -309,7 +315,12 @@ function ConnectAgentDialog({
     JSON.stringify(
       {
         project: projectName,
-        lists: [{ title: "Backlog", cards: [{ title: "Task title", description: "Optional" }] }],
+        lists: [
+          {
+            title: "Backlog",
+            cards: [{ title: "Task title", description: "Optional", priority: "high" }],
+          },
+        ],
         cards: [{ list: "In progress", title: "Loose card", description: "Optional" }],
       },
       null,
@@ -357,7 +368,12 @@ function ConnectAgentDialog({
               {JSON.stringify(
                 {
                   project: projectName,
-                  lists: [{ title: "Backlog", cards: [{ title: "Task", description: "Notes" }] }],
+                  lists: [
+                    {
+                      title: "Backlog",
+                      cards: [{ title: "Task", description: "Notes", priority: "high" }],
+                    },
+                  ],
                   cards: [{ list: "In progress", title: "Quick task" }],
                 },
                 null,

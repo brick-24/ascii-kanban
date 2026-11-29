@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { useBoardActions, type Card } from "./board-data";
+import { PriorityPicker } from "./PriorityBadge";
 
 export function CardDetail({ card, onClose }: { card: Card; onClose: () => void }) {
   const actions = useBoardActions();
@@ -28,7 +29,8 @@ export function CardDetail({ card, onClose }: { card: Card; onClose: () => void 
 
   const saveDescription = () => {
     const d = description.trim();
-    if (d !== (card.description ?? "")) void actions.updateCard(card.id, { description: d || null });
+    if (d !== (card.description ?? ""))
+      void actions.updateCard(card.id, { description: d || null });
   };
 
   return (
@@ -61,6 +63,16 @@ export function CardDetail({ card, onClose }: { card: Card; onClose: () => void 
         <p className="mt-1 text-[11px] text-muted-foreground">
           Added {new Date(card.created_at).toLocaleDateString(undefined, { dateStyle: "medium" })}
         </p>
+
+        <span className="mt-5 block text-[11px] uppercase tracking-widest text-muted-foreground">
+          Priority
+        </span>
+        <div className="mt-2">
+          <PriorityPicker
+            value={card.priority ?? null}
+            onChange={(priority) => void actions.updateCard(card.id, { priority })}
+          />
+        </div>
 
         <label className="mt-5 block text-[11px] uppercase tracking-widest text-muted-foreground">
           Description
