@@ -2,6 +2,13 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   boardQueryKey,
@@ -12,6 +19,7 @@ import {
   useBoard,
   type BoardData,
 } from "@/components/board/board-data";
+import { Board } from "@/components/board/Board";
 import { CardDetail } from "@/components/board/CardDetail";
 import { ListColumn } from "@/components/board/ListColumn";
 import { PriorityBadge } from "@/components/board/PriorityBadge";
@@ -312,5 +320,155 @@ describe("board cards priority & composer", () => {
     await flush();
     expect(loadBoardFromStorage(project.id).cards[0]?.priority).toBe("high");
     expect(findByText(container, "HIGH")).toBeInTheDocument();
+  });
+
+  it("filters board cards by priority and displays visible/total counts per column", async () => {
+    const project = createProject("Filter Test");
+    const initial = loadBoardFromStorage(project.id);
+    const [list1, list2] = [...initial.lists].sort(byPosition);
+    const now = new Date().toISOString();
+
+    const seeded: BoardData = {
+      ...initial,
+      cards: [
+        {
+          id: "f_high_1",
+          list_id: list1!.id,
+          title: "High priority task",
+          description: null,
+          priority: "high",
+          position: 1000,
+          created_at: now,
+        },
+        {
+          id: "f_med_1",
+          list_id: list1!.id,
+          title: "Medium priority task",
+          description: null,
+          priority: "medium",
+          position: 2000,
+          created_at: now,
+        },
+        {
+          id: "f_low_1",
+          list_id: list1!.id,
+          title: "Low priority task",
+          description: null,
+          priority: "low",
+          position: 3000,
+          created_at: now,
+        },
+        {
+          id: "f_none_1",
+          list_id: list1!.id,
+          title: "Unassigned priority task",
+          description: null,
+          priority: null,
+          position: 4000,
+          created_at: now,
+        },
+        {
+          id: "f_high_2",
+          list_id: list2!.id,
+          title: "Second list high task",
+          description: null,
+          priority: "high",
+          position: 1000,
+          created_at: now,
+        },
+      ],
+    };
+    saveBoardToStorage(project.id, seeded);
+
+    const qc = makeQueryClient();
+    qc.setQueryData(boardQueryKey(project.id), seeded);
+
+    const rootRoute = createRootRoute();
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/",
+      component: () => null,
+    });
+    const boardRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/board",
+      component: Board,
+    });
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([indexRoute, boardRoute]),
+      history: createMemoryHistory({ initialEntries: ["/board"] }),
+    });
+    await router.load();
+
+    await renderNode(
+      <QueryClientProvider client={qc}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+    await flush();
+
+    const filterGroup = container.querySelector('[role="group"][aria-label="Filter by priority"]')!;
+    expect(filterGroup).toBeInTheDocument();
+    expect(findButtonByText(filterGroup, "All")).toHaveAttribute("aria-pressed", "true");
+
+    const getColumnCounts = () =>
+      Array.from(
+        container.querySelectorAll("div.glass > div > span.text-xs.text-muted-foreground"),
+      ).map((el) => el.textContent?.trim());
+
+    expect(getColumnCounts()).toEqual(["4", "1", "0"]);
+    expect(findByText(container, "High priority task")).toBeInTheDocument();
+    expect(findByText(container, "Medium priority task")).toBeInTheDocument();
+    expect(findByText(container, "Low priority task")).toBeInTheDocument();
+    expect(findByText(container, "Unassigned priority task")).toBeInTheDocument();
+    expect(findByText(container, "Second list high task")).toBeInTheDocument();
+
+    // Filter: High
+    await act(async () => {
+      findButtonByText(filterGroup, "High").click();
+    });
+    expect(findButtonByText(filterGroup, "High")).toHaveAttribute("aria-pressed", "true");
+    expect(getColumnCounts()).toEqual(["1/4", "1/1", "0/0"]);
+    expect(findByText(container, "High priority task")).toBeInTheDocument();
+    expect(findByText(container, "Second list high task")).toBeInTheDocument();
+    expect(findByText(container, "Medium priority task")).toBeNull();
+    expect(findByText(container, "Low priority task")).toBeNull();
+    expect(findByText(container, "Unassigned priority task")).toBeNull();
+
+    // Filter: Medium
+    await act(async () => {
+      findButtonByText(filterGroup, "Medium").click();
+    });
+    expect(findButtonByText(filterGroup, "Medium")).toHaveAttribute("aria-pressed", "true");
+    expect(getColumnCounts()).toEqual(["1/4", "0/1", "0/0"]);
+    expect(findByText(container, "Medium priority task")).toBeInTheDocument();
+    expect(findByText(container, "High priority task")).toBeNull();
+
+    // Filter: Low
+    await act(async () => {
+      findButtonByText(filterGroup, "Low").click();
+    });
+    expect(findButtonByText(filterGroup, "Low")).toHaveAttribute("aria-pressed", "true");
+    expect(getColumnCounts()).toEqual(["1/4", "0/1", "0/0"]);
+    expect(findByText(container, "Low priority task")).toBeInTheDocument();
+    expect(findByText(container, "Medium priority task")).toBeNull();
+
+    // Filter: None
+    await act(async () => {
+      findButtonByText(filterGroup, "None").click();
+    });
+    expect(findButtonByText(filterGroup, "None")).toHaveAttribute("aria-pressed", "true");
+    expect(getColumnCounts()).toEqual(["1/4", "0/1", "0/0"]);
+    expect(findByText(container, "Unassigned priority task")).toBeInTheDocument();
+    expect(findByText(container, "Low priority task")).toBeNull();
+
+    // Reset to All
+    await act(async () => {
+      findButtonByText(filterGroup, "All").click();
+    });
+    expect(findButtonByText(filterGroup, "All")).toHaveAttribute("aria-pressed", "true");
+    expect(getColumnCounts()).toEqual(["4", "1", "0"]);
+    expect(findByText(container, "Unassigned priority task")).toBeInTheDocument();
+    expect(findByText(container, "High priority task")).toBeInTheDocument();
   });
 });

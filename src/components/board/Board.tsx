@@ -29,11 +29,13 @@ import {
   useBoardActions,
   type Board as BoardType,
   type Card,
+  type Priority,
 } from "./board-data";
 import { ListColumn } from "./ListColumn";
 import { CardDetail } from "./CardDetail";
 import { PriorityBadge } from "./PriorityBadge";
 import { decodeImportPayload } from "@/lib/agent-import";
+import { cn } from "@/lib/utils";
 import {
   Dialog,
   DialogContent,
@@ -41,6 +43,44 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+
+export type PriorityFilter = "all" | Priority | "none";
+
+const PRIORITY_FILTER_OPTIONS: ReadonlyArray<{
+  value: PriorityFilter;
+  label: string;
+  dotClass?: string;
+  activeClass: string;
+}> = [
+  {
+    value: "all",
+    label: "All",
+    activeClass: "border-primary/40 bg-primary/15 text-primary",
+  },
+  {
+    value: "high",
+    label: "High",
+    dotClass: "bg-priority-high",
+    activeClass: "border-priority-high/40 bg-priority-high/15 text-priority-high",
+  },
+  {
+    value: "medium",
+    label: "Medium",
+    dotClass: "bg-priority-medium",
+    activeClass: "border-priority-medium/40 bg-priority-medium/15 text-priority-medium",
+  },
+  {
+    value: "low",
+    label: "Low",
+    dotClass: "bg-priority-low",
+    activeClass: "border-priority-low/40 bg-priority-low/15 text-priority-low",
+  },
+  {
+    value: "none",
+    label: "None",
+    activeClass: "border-border bg-secondary text-foreground",
+  },
+];
 
 export function Board() {
   const projectId = getActiveProjectId();
@@ -55,6 +95,7 @@ export function Board() {
   const activeSourceList = useRef<string | null>(null);
   const dragJustEnded = useRef(0);
   const [detailCardId, setDetailCardId] = useState<string | null>(null);
+  const [priorityFilter, setPriorityFilter] = useState<PriorityFilter>("all");
 
   useEffect(() => {
     if (!importParam || processedImportRef.current === importParam) return;
@@ -98,6 +139,19 @@ export function Board() {
     if (data) for (const c of [...data.cards].sort(byPosition)) map.get(c.list_id)?.push(c);
     return map;
   }, [data, lists]);
+  const filteredCardsByList = useMemo(() => {
+    if (priorityFilter === "all") return cardsByList;
+    const map = new Map<string, Card[]>();
+    for (const [listId, cards] of cardsByList) {
+      map.set(
+        listId,
+        cards.filter((c) =>
+          priorityFilter === "none" ? !c.priority : c.priority === priorityFilter,
+        ),
+      );
+    }
+    return map;
+  }, [cardsByList, priorityFilter]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -190,7 +244,13 @@ export function Board() {
 
   return (
     <div className="relative z-10 flex h-screen flex-col overflow-hidden">
-      <BoardHeader key={data.board.id} board={data.board} projectId={projectId} />
+      <BoardHeader
+        key={data.board.id}
+        board={data.board}
+        projectId={projectId}
+        priorityFilter={priorityFilter}
+        onPriorityFilterChange={setPriorityFilter}
+      />
 
       <DndContext
         sensors={sensors}
@@ -205,7 +265,10 @@ export function Board() {
               <ListColumn
                 key={list.id}
                 list={list}
-                cards={cardsByList.get(list.id) ?? []}
+                cards={filteredCardsByList.get(list.id) ?? []}
+                totalCardCount={
+                  priorityFilter === "all" ? undefined : (cardsByList.get(list.id)?.length ?? 0)
+                }
                 onCardClick={openCardDetail}
               />
             ))}
@@ -232,7 +295,17 @@ export function Board() {
   );
 }
 
-function BoardHeader({ board, projectId }: { board: BoardType; projectId: string }) {
+function BoardHeader({
+  board,
+  projectId,
+  priorityFilter,
+  onPriorityFilterChange,
+}: {
+  board: BoardType;
+  projectId: string;
+  priorityFilter: PriorityFilter;
+  onPriorityFilterChange: (filter: PriorityFilter) => void;
+}) {
   const actions = useBoardActions(projectId);
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(board.title);
@@ -246,34 +319,66 @@ function BoardHeader({ board, projectId }: { board: BoardType; projectId: string
   };
 
   return (
-    <header className="flex items-center gap-4 px-6 py-4">
-      <span className="hidden items-center gap-2 text-sm font-bold tracking-tight text-primary sm:flex">
-        <span aria-hidden="true">{"><(((°>"}</span> Shark Board
-      </span>
-      {editing ? (
-        <input
-          autoFocus
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          onBlur={saveTitle}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") saveTitle();
-            if (e.key === "Escape") {
-              setTitle(board.title);
-              setEditing(false);
-            }
-          }}
-          className="w-56 rounded-md border border-input bg-input/40 px-2 py-1 text-sm font-semibold outline-none focus:border-primary/60"
-        />
-      ) : (
-        <button
-          onClick={() => setEditing(true)}
-          className="truncate rounded-md px-2 py-1 text-sm font-semibold text-foreground hover:bg-secondary/60"
-          title="Rename board"
-        >
-          {board.title}
-        </button>
-      )}
+    <header className="flex flex-wrap items-center gap-x-4 gap-y-2 px-6 py-4">
+      <div className="flex min-w-0 items-center gap-3">
+        <span className="hidden items-center gap-2 text-sm font-bold tracking-tight text-primary sm:flex">
+          <span aria-hidden="true">{"><(((°>"}</span> Shark Board
+        </span>
+        {editing ? (
+          <input
+            autoFocus
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            onBlur={saveTitle}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") saveTitle();
+              if (e.key === "Escape") {
+                setTitle(board.title);
+                setEditing(false);
+              }
+            }}
+            className="w-56 rounded-md border border-input bg-input/40 px-2 py-1 text-sm font-semibold outline-none focus:border-primary/60"
+          />
+        ) : (
+          <button
+            onClick={() => setEditing(true)}
+            className="truncate rounded-md px-2 py-1 text-sm font-semibold text-foreground hover:bg-secondary/60"
+            title="Rename board"
+          >
+            {board.title}
+          </button>
+        )}
+      </div>
+
+      <div
+        role="group"
+        aria-label="Filter by priority"
+        className="flex flex-wrap items-center gap-1 rounded-lg border border-border bg-card/50 p-1"
+      >
+        {PRIORITY_FILTER_OPTIONS.map((opt) => {
+          const active = priorityFilter === opt.value;
+          return (
+            <button
+              key={opt.value}
+              type="button"
+              aria-pressed={active}
+              onClick={() => onPriorityFilterChange(opt.value)}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium transition-colors",
+                active
+                  ? opt.activeClass
+                  : "border-transparent text-muted-foreground hover:bg-secondary/60 hover:text-foreground",
+              )}
+            >
+              {opt.dotClass && (
+                <span aria-hidden="true" className={cn("h-1.5 w-1.5 rounded-full", opt.dotClass)} />
+              )}
+              {opt.label}
+            </button>
+          );
+        })}
+      </div>
+
       <div className="ml-auto flex items-center gap-3">
         <button
           type="button"

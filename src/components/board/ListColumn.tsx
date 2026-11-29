@@ -9,10 +9,12 @@ import { PriorityBadge, PriorityPicker } from "./PriorityBadge";
 export function ListColumn({
   list,
   cards,
+  totalCardCount,
   onCardClick,
 }: {
   list: List;
   cards: Card[];
+  totalCardCount?: number;
   onCardClick: (id: string) => void;
 }) {
   const actions = useBoardActions();
@@ -26,9 +28,12 @@ export function ListColumn({
   const deleteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => setTitle(list.title), [list.title]);
-  useEffect(() => () => {
-    if (deleteTimer.current) clearTimeout(deleteTimer.current);
-  }, []);
+  useEffect(
+    () => () => {
+      if (deleteTimer.current) clearTimeout(deleteTimer.current);
+    },
+    [],
+  );
 
   const saveTitle = () => {
     setEditingTitle(false);
@@ -88,7 +93,9 @@ export function ListColumn({
             {list.title}
           </button>
         )}
-        <span className="text-xs text-muted-foreground">{cards.length}</span>
+        <span className="text-xs text-muted-foreground">
+          {totalCardCount !== undefined ? `${cards.length}/${totalCardCount}` : cards.length}
+        </span>
         <button
           onClick={handleDelete}
           className={`rounded-md px-1.5 py-1 text-xs transition-colors ${
