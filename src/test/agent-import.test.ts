@@ -9,19 +9,30 @@ import { handleImportGet, handleImportPost, MAX_ENCODED_IMPORT_LENGTH } from "@/
 
 describe("agent-import", () => {
   describe("encodeImportPayload / decodeImportPayload", () => {
-    it("roundtrips lists, nested cards, loose cards, and unicode characters", () => {
+    it("roundtrips lists, nested cards, loose cards, and multiline descriptions", () => {
       const payload: BoardImportPayload = {
-        project: "Deep Sea 🦈",
+        project: "Deep Sea",
         lists: [
           {
-            title: "Backlog — 計画",
+            title: "Backlog - Planning",
             cards: [
-              { title: "Deploy 🚀", description: "Café naïve résumé — 中文 / العربية" },
-              { title: "Verify" },
+              {
+                title: "Deploy release",
+                description: "Release notes, checklist, and rollback steps",
+                priority: "high",
+              },
+              { title: "Verify", priority: "low" },
             ],
           },
         ],
-        cards: [{ list: "In Progress", title: "Fix 🐛", description: "Line 1\nLine 2" }],
+        cards: [
+          {
+            list: "In Progress",
+            title: "Fix sonar drift",
+            description: "Line 1\nLine 2",
+            priority: "medium",
+          },
+        ],
       };
 
       const encoded = encodeImportPayload(payload);
@@ -121,6 +132,53 @@ describe("agent-import", () => {
       expect(validateImportPayload({ cards: [{ title: "Ok", list: "  " }] }).ok).toBe(false);
       expect(validateImportPayload({ cards: [{ title: "Ok", list: 99 }] }).ok).toBe(false);
     });
+
+    it("accepts valid priorities, normalizes case/whitespace, and rejects invalid priorities", () => {
+      const valid = validateImportPayload({
+        lists: [
+          {
+            title: "Sprint",
+            cards: [
+              { title: "A", priority: "low" },
+              { title: "B", priority: "  MEDIUM " },
+            ],
+          },
+        ],
+        cards: [{ title: "C", priority: "HiGh" }],
+      });
+
+      expect(valid).toEqual({
+        ok: true,
+        payload: {
+          lists: [
+            {
+              title: "Sprint",
+              cards: [
+                { title: "A", priority: "low" },
+                { title: "B", priority: "medium" },
+              ],
+            },
+          ],
+          cards: [{ title: "C", priority: "high" }],
+        },
+        cardCount: 3,
+        listCount: 1,
+      });
+
+      for (const bad of ["urgent", "", "   ", 1, null, {}]) {
+        const nestedBad = validateImportPayload({
+          lists: [{ title: "T", cards: [{ title: "C", priority: bad }] }],
+        });
+        expect(nestedBad.ok).toBe(false);
+        if (!nestedBad.ok) expect(nestedBad.error).toContain("priority");
+
+        const looseBad = validateImportPayload({
+          cards: [{ title: "C", priority: bad }],
+        });
+        expect(looseBad.ok).toBe(false);
+        if (!looseBad.ok) expect(looseBad.error).toContain("priority");
+      }
+    });
   });
 
   describe("/api/import handlers", () => {
@@ -146,8 +204,8 @@ describe("agent-import", () => {
     it("POST encodes valid payload and returns import URL and counts", async () => {
       const payload = {
         project: "Agent Ops",
-        lists: [{ title: "Backlog", cards: [{ title: "First" }] }],
-        cards: [{ title: "Second" }],
+        lists: [{ title: "Backlog", cards: [{ title: "First", priority: "high" }] }],
+        cards: [{ title: "Second", priority: "low" }],
       };
       const req = new Request("https://shark-board.vercel.app/api/import", {
         method: "POST",

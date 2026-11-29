@@ -1,6 +1,9 @@
+import type { Priority } from "@/components/board/board-data";
+
 export type BoardImportCard = {
   title: string;
   description?: string;
+  priority?: Priority;
 };
 
 export type BoardImportList = {
@@ -12,6 +15,7 @@ export type BoardImportLooseCard = {
   list?: string;
   title: string;
   description?: string;
+  priority?: Priority;
 };
 
 export type BoardImportPayload = {
@@ -58,6 +62,18 @@ function validateCard(
       return { ok: false, error: `${path}.description must be a string` };
     }
     card.description = rawDescription;
+  }
+
+  const rawPriority = raw["priority"];
+  if (rawPriority !== undefined) {
+    if (typeof rawPriority !== "string") {
+      return { ok: false, error: `${path}.priority must be one of: low, medium, high` };
+    }
+    const normalized = rawPriority.trim().toLowerCase();
+    if (normalized !== "low" && normalized !== "medium" && normalized !== "high") {
+      return { ok: false, error: `${path}.priority must be one of: low, medium, high` };
+    }
+    card.priority = normalized;
   }
 
   if (allowList) {
