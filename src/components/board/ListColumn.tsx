@@ -3,8 +3,95 @@ import { useSortable } from "@dnd-kit/sortable";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { X } from "lucide-react";
-import { useBoardActions, type Card, type List, type Priority } from "./board-data";
+import {
+  CARD_LABEL_COLORS,
+  CARD_LABEL_COLOR_CLASS,
+  isCardLabelColor,
+  useBoardActions,
+  type Card,
+  type CardLabelColor,
+  type List,
+  type Priority,
+} from "./board-data";
 import { PriorityBadge, PriorityPicker } from "./PriorityBadge";
+import { cn } from "@/lib/utils";
+
+const CARD_LABEL_META = new Map(CARD_LABEL_COLORS.map((c) => [c.id, c]));
+
+/** Small colour-only pill bar rendered at the top of a card when a label colour is set. */
+export function CardLabelPill({
+  color,
+  className,
+}: {
+  color?: CardLabelColor | null;
+  className?: string;
+}) {
+  if (!color || !isCardLabelColor(color)) return null;
+  const meta = CARD_LABEL_META.get(color);
+  return (
+    <span
+      data-label-color={color}
+      aria-label={meta ? `${meta.label} label` : `${color} label`}
+      title={meta ? `${meta.label} label` : `${color} label`}
+      className={cn("mb-2 block h-2 w-10 rounded-full", CARD_LABEL_COLOR_CLASS[color], className)}
+    />
+  );
+}
+
+/** Accessible palette picker for selecting a card label colour or clearing it. */
+export function CardLabelPicker({
+  value,
+  onChange,
+  compact,
+}: {
+  value: CardLabelColor | null;
+  onChange: (value: CardLabelColor | null) => void;
+  compact?: boolean;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="Label colour"
+      className={cn("flex flex-wrap items-center", compact ? "gap-1.5" : "gap-2")}
+    >
+      <button
+        type="button"
+        aria-pressed={value === null}
+        onClick={() => onChange(null)}
+        className={cn(
+          "inline-flex items-center rounded-md border font-mono font-medium transition-colors",
+          compact ? "px-2 py-0.5 text-[11px]" : "px-2.5 py-1 text-xs",
+          value === null
+            ? "border-primary/50 bg-primary/15 text-foreground"
+            : "border-border/70 bg-input/30 text-muted-foreground hover:bg-secondary/60 hover:text-foreground",
+        )}
+      >
+        None
+      </button>
+      {CARD_LABEL_COLORS.map((opt) => {
+        const selected = value === opt.id;
+        return (
+          <button
+            key={opt.id}
+            type="button"
+            aria-label={opt.label}
+            title={opt.label}
+            aria-pressed={selected}
+            onClick={() => onChange(selected ? null : opt.id)}
+            className={cn(
+              "rounded-full transition-all",
+              opt.className,
+              compact ? "h-4 w-7" : "h-5 w-9",
+              selected
+                ? "ring-2 ring-foreground ring-offset-2 ring-offset-card"
+                : "opacity-80 hover:opacity-100",
+            )}
+          />
+        );
+      })}
+    </div>
+  );
+}
 
 export function ListColumn({
   list,
@@ -139,6 +226,7 @@ function BoardCard({ card, onOpen }: { card: Card; onOpen: () => void }) {
         isDragging ? "opacity-40" : ""
       }`}
     >
+      <CardLabelPill color={card.label_color} />
       {card.priority && (
         <div className="mb-1.5">
           <PriorityBadge priority={card.priority} />
@@ -157,13 +245,24 @@ function CardComposer({ listId }: { listId: string }) {
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [showDescription, setShowDescription] = useState(false);
   const [priority, setPriority] = useState<Priority | null>(null);
+  const [labelColor, setLabelColor] = useState<CardLabelColor | null>(null);
   const titleRef = useRef<HTMLInputElement>(null);
+  const descriptionRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (showDescription) {
+      descriptionRef.current?.focus();
+    }
+  }, [showDescription]);
 
   const resetAndClose = () => {
     setTitle("");
     setDescription("");
+    setShowDescription(false);
     setPriority(null);
+    setLabelColor(null);
     setOpen(false);
   };
 
@@ -177,10 +276,13 @@ function CardComposer({ listId }: { listId: string }) {
     void actions.addCard(listId, trimmedTitle, {
       description: trimmedDescription || null,
       priority,
+      label_color: labelColor,
     });
     setTitle("");
     setDescription("");
+    setShowDescription(false);
     setPriority(null);
+    setLabelColor(null);
     titleRef.current?.focus();
   };
 
@@ -200,7 +302,14 @@ function CardComposer({ listId }: { listId: string }) {
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") {
+              if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault();
+                if (showDescription) {
+                  descriptionRef.current?.focus();
+                } else {
+                  setShowDescription(true);
+                }
+              } else if (e.key === "Enter") {
                 e.preventDefault();
                 submitCard();
               } else if (e.key === "Escape") {
@@ -210,21 +319,33 @@ function CardComposer({ listId }: { listId: string }) {
             placeholder="Enter a title for this card…"
             className="w-full rounded-lg border border-input bg-input/40 px-2.5 py-1.5 text-sm outline-none placeholder:text-muted-foreground/60 focus:border-primary/60"
           />
-          <textarea
-            rows={2}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-                e.preventDefault();
-                submitCard();
-              } else if (e.key === "Escape") {
-                resetAndClose();
-              }
-            }}
-            placeholder="Add a description (optional)…"
-            className="w-full resize-none rounded-lg border border-input bg-input/40 px-2.5 py-1.5 text-xs outline-none placeholder:text-muted-foreground/60 focus:border-primary/60"
-          />
+          {showDescription ? (
+            <textarea
+              ref={descriptionRef}
+              rows={2}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  submitCard();
+                } else if (e.key === "Escape") {
+                  resetAndClose();
+                }
+              }}
+              placeholder="Add a description (optional)…"
+              className="w-full resize-none rounded-lg border border-input bg-input/40 px-2.5 py-1.5 text-xs outline-none placeholder:text-muted-foreground/60 focus:border-primary/60"
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowDescription(true)}
+              className="block text-[11px] text-muted-foreground transition-colors hover:text-foreground"
+            >
+              + Add description <span className="opacity-60">(Ctrl+Enter)</span>
+            </button>
+          )}
+          <CardLabelPicker compact value={labelColor} onChange={setLabelColor} />
           <PriorityPicker compact value={priority} onChange={setPriority} />
           <div className="flex items-center gap-2 pt-0.5">
             <button

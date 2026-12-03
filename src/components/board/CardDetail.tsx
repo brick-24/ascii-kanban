@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { useBoardActions, type Card } from "./board-data";
+import { CardLabelPicker, CardLabelPill } from "./ListColumn";
 import { PriorityPicker } from "./PriorityBadge";
 
 export function CardDetail({ card, onClose }: { card: Card; onClose: () => void }) {
@@ -42,6 +43,7 @@ export function CardDetail({ card, onClose }: { card: Card; onClose: () => void 
         className="glass w-full max-w-xl rounded-xl p-6 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
+        <CardLabelPill color={card.label_color} className="mb-3 h-2.5 w-12" />
         <div className="flex items-start gap-3">
           <input
             value={title}
@@ -63,6 +65,16 @@ export function CardDetail({ card, onClose }: { card: Card; onClose: () => void 
         <p className="mt-1 text-[11px] text-muted-foreground">
           Added {new Date(card.created_at).toLocaleDateString(undefined, { dateStyle: "medium" })}
         </p>
+
+        <span className="mt-5 block text-[11px] uppercase tracking-widest text-muted-foreground">
+          Label colour
+        </span>
+        <div className="mt-2">
+          <CardLabelPicker
+            value={card.label_color ?? null}
+            onChange={(label_color) => void actions.updateCard(card.id, { label_color })}
+          />
+        </div>
 
         <span className="mt-5 block text-[11px] uppercase tracking-widest text-muted-foreground">
           Priority
