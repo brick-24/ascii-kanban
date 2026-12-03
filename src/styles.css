@@ -59,6 +59,12 @@
   --color-priority-low: var(--priority-low);
   --color-priority-medium: var(--priority-medium);
   --color-priority-high: var(--priority-high);
+  --color-label-purple: var(--label-purple);
+  --color-label-cyan: var(--label-cyan);
+  --color-label-emerald: var(--label-emerald);
+  --color-label-amber: var(--label-amber);
+  --color-label-rose: var(--label-rose);
+  --color-label-blue: var(--label-blue);
 }
 
 :root {
@@ -99,6 +105,12 @@
   --priority-low: oklch(0.72 0.08 210);
   --priority-medium: oklch(0.8 0.14 82);
   --priority-high: oklch(0.65 0.2 25);
+  --label-purple: oklch(0.55 0.17 305);
+  --label-cyan: oklch(0.76 0.135 197);
+  --label-emerald: oklch(0.7 0.14 160);
+  --label-amber: oklch(0.78 0.14 80);
+  --label-rose: oklch(0.64 0.19 18);
+  --label-blue: oklch(0.62 0.16 250);
 }
 
 .dark {
@@ -138,6 +150,12 @@
   --priority-low: oklch(0.72 0.08 210);
   --priority-medium: oklch(0.8 0.14 82);
   --priority-high: oklch(0.65 0.2 25);
+  --label-purple: oklch(0.55 0.17 305);
+  --label-cyan: oklch(0.76 0.135 197);
+  --label-emerald: oklch(0.7 0.14 160);
+  --label-amber: oklch(0.78 0.14 80);
+  --label-rose: oklch(0.64 0.19 18);
+  --label-blue: oklch(0.62 0.16 250);
 }
 
 @layer base {
@@ -202,5 +220,25 @@
   }
   .board-scroll::-webkit-scrollbar-track {
     background: transparent;
+  }
+
+  /* Colour-only card label palette swatches & pill bars */
+  .card-label-purple {
+    background-color: var(--label-purple);
+  }
+  .card-label-cyan {
+    background-color: var(--label-cyan);
+  }
+  .card-label-emerald {
+    background-color: var(--label-emerald);
+  }
+  .card-label-amber {
+    background-color: var(--label-amber);
+  }
+  .card-label-rose {
+    background-color: var(--label-rose);
+  }
+  .card-label-blue {
+    background-color: var(--label-blue);
   }
 }

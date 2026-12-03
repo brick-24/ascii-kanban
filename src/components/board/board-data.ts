@@ -26,12 +26,45 @@ export type List = {
 export type Priority = "low" | "medium" | "high";
 export const PRIORITY_LEVELS: readonly Priority[] = ["low", "medium", "high"] as const;
 
+export type CardLabelColor = "purple" | "cyan" | "emerald" | "amber" | "rose" | "blue";
+
+export type CardLabelColorOption = {
+  id: CardLabelColor;
+  label: string;
+  className: string;
+};
+
+export const CARD_LABEL_COLORS: readonly CardLabelColorOption[] = [
+  { id: "purple", label: "Purple", className: "card-label-purple" },
+  { id: "cyan", label: "Cyan", className: "card-label-cyan" },
+  { id: "emerald", label: "Emerald", className: "card-label-emerald" },
+  { id: "amber", label: "Amber", className: "card-label-amber" },
+  { id: "rose", label: "Rose", className: "card-label-rose" },
+  { id: "blue", label: "Blue", className: "card-label-blue" },
+] as const;
+
+export const CARD_LABEL_COLOR_CLASS: Record<CardLabelColor, string> = {
+  purple: "card-label-purple",
+  cyan: "card-label-cyan",
+  emerald: "card-label-emerald",
+  amber: "card-label-amber",
+  rose: "card-label-rose",
+  blue: "card-label-blue",
+};
+
+export function isCardLabelColor(value: unknown): value is CardLabelColor {
+  return (
+    typeof value === "string" && Object.prototype.hasOwnProperty.call(CARD_LABEL_COLOR_CLASS, value)
+  );
+}
+
 export type Card = {
   id: string;
   list_id: string;
   title: string;
   description: string | null;
   priority?: Priority | null;
+  label_color?: CardLabelColor | null;
   position: number;
   created_at: string;
 };
@@ -487,7 +520,11 @@ export function useBoardActions(projectId?: string) {
   const addCard = async (
     listId: string,
     title: string,
-    options?: { description?: string | null; priority?: Priority | null },
+    options?: {
+      description?: string | null;
+      priority?: Priority | null;
+      label_color?: CardLabelColor | null;
+    },
   ) => {
     const d = qc.getQueryData<BoardData>(queryKey);
     if (!d) return;
@@ -505,6 +542,7 @@ export function useBoardActions(projectId?: string) {
           title,
           description: options?.description ?? null,
           priority: options?.priority ?? null,
+          label_color: options?.label_color ?? null,
           position,
           created_at: now,
         },
@@ -514,7 +552,12 @@ export function useBoardActions(projectId?: string) {
 
   const updateCard = async (
     id: string,
-    changes: { title?: string; description?: string | null; priority?: Priority | null },
+    changes: {
+      title?: string;
+      description?: string | null;
+      priority?: Priority | null;
+      label_color?: CardLabelColor | null;
+    },
   ) => {
     patch((d) => ({
       ...d,
