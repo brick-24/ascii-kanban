@@ -159,12 +159,29 @@ describe("board cards priority & composer", () => {
     const titleInput = container.querySelector(
       'input[placeholder="Enter a title for this card…"]',
     ) as HTMLInputElement;
-    const descInput = container.querySelector(
-      'textarea[placeholder="Add a description (optional)…"]',
-    ) as HTMLTextAreaElement;
     const priorityGroup = container.querySelector('[role="group"][aria-label="Priority"]')!;
 
     expect(titleInput).toBeInTheDocument();
+    // Description input is collapsed initially (R2)
+    expect(
+      container.querySelector('textarea[placeholder="Add a description (optional)…"]'),
+    ).toBeNull();
+
+    // Reveal description via Ctrl+Enter in title input
+    await act(async () => {
+      titleInput.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+
+    const descInput = container.querySelector(
+      'textarea[placeholder="Add a description (optional)…"]',
+    ) as HTMLTextAreaElement;
     expect(descInput).toBeInTheDocument();
 
     await act(async () => {
@@ -181,9 +198,11 @@ describe("board cards priority & composer", () => {
     expect(findByText(container, "Anchor at 1200m depth")).toBeInTheDocument();
     expect(findByText(container, "HIGH")).toBeInTheDocument();
 
-    // Form resets and refocuses title input for quick consecutive entry
+    // Form resets, collapses description, and refocuses title input for quick consecutive entry
     expect(titleInput).toHaveValue("");
-    expect(descInput).toHaveValue("");
+    expect(
+      container.querySelector('textarea[placeholder="Add a description (optional)…"]'),
+    ).toBeNull();
     expect(findButtonByText(priorityGroup, "None")).toHaveAttribute("aria-pressed", "true");
     expect(document.activeElement).toBe(titleInput);
 
@@ -470,5 +489,337 @@ describe("board cards priority & composer", () => {
     expect(getColumnCounts()).toEqual(["4", "1", "0"]);
     expect(findByText(container, "Unassigned priority task")).toBeInTheDocument();
     expect(findByText(container, "High priority task")).toBeInTheDocument();
+  });
+
+  it("selects a card label colour on creation, renders pill bar above title, and persists across reloads", async () => {
+    const project = createProject("Label Persist Test");
+    const qc1 = makeQueryClient();
+
+    await renderNode(
+      <QueryClientProvider client={qc1}>
+        <BoardColumnHarness projectId={project.id} />
+      </QueryClientProvider>,
+    );
+    await flush();
+
+    await act(async () => {
+      findButtonByText(container, "+ Add a card").click();
+    });
+
+    const titleInput = container.querySelector(
+      'input[placeholder="Enter a title for this card…"]',
+    ) as HTMLInputElement;
+    const labelGroup = container.querySelector('[role="group"][aria-label="Label colour"]')!;
+    expect(labelGroup).toBeInTheDocument();
+    expect(findButtonByText(labelGroup, "None")).toHaveAttribute("aria-pressed", "true");
+
+    const purpleBtn = labelGroup.querySelector('button[aria-label="Purple"]') as HTMLButtonElement;
+    expect(purpleBtn).toBeInTheDocument();
+    expect(purpleBtn).toHaveClass("card-label-purple");
+
+    await act(async () => {
+      setNativeValue(titleInput, "RDBMS - SQL");
+      purpleBtn.click();
+    });
+    expect(purpleBtn).toHaveAttribute("aria-pressed", "true");
+
+    await act(async () => {
+      titleInput.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
+    });
+
+    // Pill bar renders above the title inside the card and has no text content
+    const cardTitle = findByText(container, "RDBMS - SQL")!;
+    expect(cardTitle).toBeInTheDocument();
+    const cardEl = cardTitle.parentElement!;
+    const pill = cardEl.querySelector('[data-label-color="purple"]') as HTMLElement;
+    expect(pill).toBeInTheDocument();
+    expect(pill).toHaveClass("card-label-purple");
+    expect(pill.textContent).toBe("");
+    // Pill precedes title in DOM order
+    expect(pill.compareDocumentPosition(cardTitle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // Selected label colour resets to None after card creation
+    expect(findButtonByText(labelGroup, "None")).toHaveAttribute("aria-pressed", "true");
+
+    // Persisted in localStorage
+    const persisted = loadBoardFromStorage(project.id);
+    expect(persisted.cards).toHaveLength(1);
+    expect(persisted.cards[0]?.label_color).toBe("purple");
+
+    // Simulate page reload with a fresh QueryClient and remount
+    await act(async () => {
+      root?.unmount();
+      root = null;
+    });
+
+    const qc2 = makeQueryClient();
+    await renderNode(
+      <QueryClientProvider client={qc2}>
+        <BoardColumnHarness projectId={project.id} />
+      </QueryClientProvider>,
+    );
+    await flush();
+
+    const reloadedTitle = findByText(container, "RDBMS - SQL")!;
+    expect(reloadedTitle).toBeInTheDocument();
+    const reloadedPill = reloadedTitle.parentElement!.querySelector('[data-label-color="purple"]');
+    expect(reloadedPill).toBeInTheDocument();
+    expect(reloadedPill).toHaveClass("card-label-purple");
+  });
+
+  it("allows changing and clearing a card label colour in CardDetail without rendering an empty pill bar", async () => {
+    const project = createProject("Label Edit Test");
+    const initial = loadBoardFromStorage(project.id);
+    const listId = initial.lists[0]!.id;
+    const seeded: BoardData = {
+      ...initial,
+      cards: [
+        {
+          id: "lbl_1",
+          list_id: listId,
+          title: "Calibrate trench beacon",
+          description: null,
+          priority: null,
+          label_color: "cyan",
+          position: 1000,
+          created_at: new Date().toISOString(),
+        },
+      ],
+    };
+    saveBoardToStorage(project.id, seeded);
+
+    const qc = makeQueryClient();
+    qc.setQueryData(boardQueryKey(project.id), seeded);
+
+    await renderNode(
+      <QueryClientProvider client={qc}>
+        <BoardColumnHarness projectId={project.id} />
+      </QueryClientProvider>,
+    );
+
+    const cardTitle = findByText(container, "Calibrate trench beacon")!;
+    expect(cardTitle.parentElement!.querySelector('[data-label-color="cyan"]')).toBeInTheDocument();
+
+    await act(async () => {
+      cardTitle.click();
+    });
+
+    const labelGroup = container.querySelector('[role="group"][aria-label="Label colour"]')!;
+    const cyanBtn = labelGroup.querySelector('button[aria-label="Cyan"]') as HTMLButtonElement;
+    const roseBtn = labelGroup.querySelector('button[aria-label="Rose"]') as HTMLButtonElement;
+    expect(cyanBtn).toHaveAttribute("aria-pressed", "true");
+
+    // Change colour from cyan to rose
+    await act(async () => {
+      roseBtn.click();
+    });
+    await flush();
+    expect(roseBtn).toHaveAttribute("aria-pressed", "true");
+    expect(loadBoardFromStorage(project.id).cards[0]?.label_color).toBe("rose");
+    expect(cardTitle.parentElement!.querySelector('[data-label-color="rose"]')).toBeInTheDocument();
+    expect(cardTitle.parentElement!.querySelector('[data-label-color="cyan"]')).toBeNull();
+
+    // Clear colour via None button -> no empty pill bar rendered
+    await act(async () => {
+      findButtonByText(labelGroup, "None").click();
+    });
+    await flush();
+    expect(findButtonByText(labelGroup, "None")).toHaveAttribute("aria-pressed", "true");
+    expect(loadBoardFromStorage(project.id).cards[0]?.label_color).toBeNull();
+    expect(cardTitle.parentElement!.querySelector("[data-label-color]")).toBeNull();
+  });
+
+  it("loads legacy localStorage cards without label_color cleanly and allows setting one", async () => {
+    const project = createProject("Legacy Label Test");
+    const initial = loadBoardFromStorage(project.id);
+    const listId = initial.lists[0]!.id;
+
+    const legacyPayload = {
+      board: initial.board,
+      lists: initial.lists,
+      cards: [
+        {
+          id: "legacy_no_label_1",
+          list_id: listId,
+          title: "Legacy card without label",
+          description: null,
+          position: 1000,
+          created_at: new Date().toISOString(),
+        },
+      ],
+    };
+    window.localStorage.setItem(
+      `shark_board_project_data_${project.id}`,
+      JSON.stringify(legacyPayload),
+    );
+
+    const loaded = loadBoardFromStorage(project.id);
+    expect(loaded.cards).toHaveLength(1);
+    expect(loaded.cards[0]?.label_color).toBeUndefined();
+
+    const qc = makeQueryClient();
+    await renderNode(
+      <QueryClientProvider client={qc}>
+        <BoardColumnHarness projectId={project.id} />
+      </QueryClientProvider>,
+    );
+    await flush();
+
+    const cardTitle = findByText(container, "Legacy card without label")!;
+    expect(cardTitle).toBeInTheDocument();
+    expect(cardTitle.parentElement!.querySelector("[data-label-color]")).toBeNull();
+
+    await act(async () => {
+      cardTitle.click();
+    });
+
+    const labelGroup = container.querySelector('[role="group"][aria-label="Label colour"]')!;
+    expect(findButtonByText(labelGroup, "None")).toHaveAttribute("aria-pressed", "true");
+
+    // Upgrade legacy card by assigning emerald label colour
+    const emeraldBtn = labelGroup.querySelector(
+      'button[aria-label="Emerald"]',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      emeraldBtn.click();
+    });
+    await flush();
+    expect(loadBoardFromStorage(project.id).cards[0]?.label_color).toBe("emerald");
+    expect(
+      cardTitle.parentElement!.querySelector('[data-label-color="emerald"]'),
+    ).toBeInTheDocument();
+  });
+
+  it("supports keyboard-driven card creation: collapsed description, Enter, Ctrl+Enter, and Shift+Enter", async () => {
+    const project = createProject("Keyboard Flow Test");
+    const qc = makeQueryClient();
+
+    await renderNode(
+      <QueryClientProvider client={qc}>
+        <BoardColumnHarness projectId={project.id} />
+      </QueryClientProvider>,
+    );
+    await flush();
+
+    // Open composer -> description input is hidden initially
+    await act(async () => {
+      findButtonByText(container, "+ Add a card").click();
+    });
+
+    const titleInput = container.querySelector(
+      'input[placeholder="Enter a title for this card…"]',
+    ) as HTMLInputElement;
+    expect(titleInput).toBeInTheDocument();
+    expect(
+      container.querySelector('textarea[placeholder="Add a description (optional)…"]'),
+    ).toBeNull();
+
+    // 1) Pressing Enter in title creates the card immediately
+    await act(async () => {
+      setNativeValue(titleInput, "Quick title-only card");
+      titleInput.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
+    });
+
+    expect(findByText(container, "Quick title-only card")).toBeInTheDocument();
+    expect(loadBoardFromStorage(project.id).cards).toHaveLength(1);
+    expect(
+      container.querySelector('textarea[placeholder="Add a description (optional)…"]'),
+    ).toBeNull();
+
+    // 2) Pressing Ctrl+Enter in title reveals and focuses description input
+    await act(async () => {
+      setNativeValue(titleInput, "Card with detailed notes");
+      titleInput.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+
+    const descInput = container.querySelector(
+      'textarea[placeholder="Add a description (optional)…"]',
+    ) as HTMLTextAreaElement;
+    expect(descInput).toBeInTheDocument();
+    expect(document.activeElement).toBe(descInput);
+
+    // 3) Pressing Shift+Enter in description does NOT submit (leaves default newline behavior intact)
+    let shiftEnterEvent!: KeyboardEvent;
+    await act(async () => {
+      setNativeValue(descInput, "Line one");
+      shiftEnterEvent = new KeyboardEvent("keydown", {
+        key: "Enter",
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      descInput.dispatchEvent(shiftEnterEvent);
+    });
+
+    expect(shiftEnterEvent.defaultPrevented).toBe(false);
+    expect(loadBoardFromStorage(project.id).cards).toHaveLength(1);
+    expect(findByText(container, "Card with detailed notes")).toBeNull();
+
+    // Simulate the resulting multiline value and press plain Enter in description to create card
+    await act(async () => {
+      setNativeValue(descInput, "Line one\nLine two");
+      descInput.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
+    });
+
+    expect(findByText(container, "Card with detailed notes")).toBeInTheDocument();
+    const persisted = loadBoardFromStorage(project.id);
+    expect(persisted.cards).toHaveLength(2);
+    expect(persisted.cards[1]).toMatchObject({
+      title: "Card with detailed notes",
+      description: "Line one\nLine two",
+    });
+
+    // Description collapses back after creation and title input regains focus
+    expect(
+      container.querySelector('textarea[placeholder="Add a description (optional)…"]'),
+    ).toBeNull();
+    expect(document.activeElement).toBe(titleInput);
+
+    // 4) Cancelling resets expanded description and selected label colour when reopened
+    const labelGroup = container.querySelector('[role="group"][aria-label="Label colour"]')!;
+    await act(async () => {
+      (labelGroup.querySelector('button[aria-label="Amber"]') as HTMLButtonElement).click();
+      titleInput.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(
+      container.querySelector('textarea[placeholder="Add a description (optional)…"]'),
+    ).toBeInTheDocument();
+
+    await act(async () => {
+      (container.querySelector('button[aria-label="Cancel"]') as HTMLButtonElement).click();
+    });
+    expect(findButtonByText(container, "+ Add a card")).toBeInTheDocument();
+
+    // Reopen composer: description is collapsed again and label colour is reset to None
+    await act(async () => {
+      findButtonByText(container, "+ Add a card").click();
+    });
+    expect(
+      container.querySelector('textarea[placeholder="Add a description (optional)…"]'),
+    ).toBeNull();
+    const reopenedLabelGroup = container.querySelector(
+      '[role="group"][aria-label="Label colour"]',
+    )!;
+    expect(findButtonByText(reopenedLabelGroup, "None")).toHaveAttribute("aria-pressed", "true");
   });
 });
