@@ -33,6 +33,7 @@ import {
 } from "./board-data";
 import { CardLabelPill, ListColumn } from "./ListColumn";
 import { CardDetail } from "./CardDetail";
+import { BoardTableView } from "./BoardTableView";
 import { PriorityBadge } from "./PriorityBadge";
 import { decodeImportPayload } from "@/lib/agent-import";
 import { cn } from "@/lib/utils";
@@ -43,8 +44,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 export type PriorityFilter = "all" | Priority | "none";
+export type BoardViewMode = "board" | "table";
+
+const VIEW_MODE_STORAGE_KEY = "shark_board_view_mode";
 
 const PRIORITY_FILTER_OPTIONS: ReadonlyArray<{
   value: PriorityFilter;
@@ -96,6 +101,24 @@ export function Board() {
   const dragJustEnded = useRef(0);
   const [detailCardId, setDetailCardId] = useState<string | null>(null);
   const [priorityFilter, setPriorityFilter] = useState<PriorityFilter>("all");
+  const [viewMode, setViewMode] = useState<BoardViewMode>(() => {
+    if (typeof window === "undefined") return "board";
+    try {
+      return window.localStorage.getItem(VIEW_MODE_STORAGE_KEY) === "table" ? "table" : "board";
+    } catch {
+      return "board";
+    }
+  });
+
+  const handleViewModeChange = (nextMode: BoardViewMode) => {
+    setViewMode(nextMode);
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem(VIEW_MODE_STORAGE_KEY, nextMode);
+    } catch {
+      // Ignore storage write errors (e.g. private browsing / quota exceeded).
+    }
+  };
 
   useEffect(() => {
     if (!importParam || processedImportRef.current === importParam) return;
@@ -152,6 +175,20 @@ export function Board() {
     }
     return map;
   }, [cardsByList, priorityFilter]);
+  const listCardCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const [listId, cards] of cardsByList) {
+      map.set(listId, cards.length);
+    }
+    return map;
+  }, [cardsByList]);
+  const filteredCards = useMemo(() => {
+    const result: Card[] = [];
+    for (const l of lists) {
+      result.push(...(filteredCardsByList.get(l.id) ?? []));
+    }
+    return result;
+  }, [lists, filteredCardsByList]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -250,48 +287,78 @@ export function Board() {
         projectId={projectId}
         priorityFilter={priorityFilter}
         onPriorityFilterChange={setPriorityFilter}
+        viewMode={viewMode}
+        onViewModeChange={handleViewModeChange}
       />
 
-      <DndContext
-        sensors={sensors}
-        collisionDetection={closestCorners}
-        onDragStart={onDragStart}
-        onDragOver={onDragOver}
-        onDragEnd={onDragEnd}
-      >
-        <div className="board-scroll flex flex-1 items-stretch gap-4 overflow-x-auto overflow-y-hidden px-6 pb-6 pt-1">
-          <SortableContext items={lists.map((l) => l.id)} strategy={horizontalListSortingStrategy}>
-            {lists.map((list) => (
-              <ListColumn
-                key={list.id}
-                list={list}
-                cards={filteredCardsByList.get(list.id) ?? []}
-                totalCardCount={
-                  priorityFilter === "all" ? undefined : (cardsByList.get(list.id)?.length ?? 0)
-                }
-                onCardClick={openCardDetail}
-              />
-            ))}
-          </SortableContext>
-          <AddListForm onAdd={actions.addList} />
+      {viewMode === "board" ? (
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCorners}
+          onDragStart={onDragStart}
+          onDragOver={onDragOver}
+          onDragEnd={onDragEnd}
+        >
+          <div className="board-scroll flex flex-1 items-stretch gap-4 overflow-x-auto overflow-y-hidden px-6 pb-6 pt-1">
+            <SortableContext
+              items={lists.map((l) => l.id)}
+              strategy={horizontalListSortingStrategy}
+            >
+              {lists.map((list) => (
+                <ListColumn
+                  key={list.id}
+                  list={list}
+                  cards={filteredCardsByList.get(list.id) ?? []}
+                  {...(priorityFilter !== "all"
+                    ? { totalCardCount: listCardCounts.get(list.id) ?? 0 }
+                    : {})}
+                  projectId={projectId}
+                  allLists={lists}
+                  listCardCounts={listCardCounts}
+                  onCardClick={openCardDetail}
+                />
+              ))}
+            </SortableContext>
+            <AddListForm onAdd={actions.addList} />
+          </div>
+
+          <DragOverlay dropAnimation={null}>
+            {activeCard ? (
+              <div className="w-64 rotate-2 rounded-lg border border-primary/50 bg-card p-3 text-sm shadow-2xl">
+                <CardLabelPill color={activeCard.label_color ?? null} />
+                {activeCard.priority && (
+                  <div className="mb-1.5">
+                    <PriorityBadge priority={activeCard.priority} />
+                  </div>
+                )}
+                <p className="break-words">{activeCard.title}</p>
+              </div>
+            ) : null}
+          </DragOverlay>
+        </DndContext>
+      ) : (
+        <div className="board-scroll flex-1 overflow-auto px-6 pb-6 pt-1">
+          <BoardTableView
+            cards={filteredCards}
+            allCards={data.cards}
+            lists={lists}
+            projectId={projectId}
+            priorityFilter={priorityFilter}
+            selectedCardId={detailCardId}
+            onCardClick={openCardDetail}
+            onClearFilter={() => setPriorityFilter("all")}
+          />
         </div>
+      )}
 
-        <DragOverlay dropAnimation={null}>
-          {activeCard ? (
-            <div className="w-64 rotate-2 rounded-lg border border-primary/50 bg-card p-3 text-sm shadow-2xl">
-              <CardLabelPill color={activeCard.label_color} />
-              {activeCard.priority && (
-                <div className="mb-1.5">
-                  <PriorityBadge priority={activeCard.priority} />
-                </div>
-              )}
-              <p className="break-words">{activeCard.title}</p>
-            </div>
-          ) : null}
-        </DragOverlay>
-      </DndContext>
-
-      {detailCard && <CardDetail card={detailCard} onClose={() => setDetailCardId(null)} />}
+      {detailCard && (
+        <CardDetail
+          card={detailCard}
+          projectId={projectId}
+          lists={lists}
+          onClose={() => setDetailCardId(null)}
+        />
+      )}
     </div>
   );
 }
@@ -301,11 +368,15 @@ function BoardHeader({
   projectId,
   priorityFilter,
   onPriorityFilterChange,
+  viewMode,
+  onViewModeChange,
 }: {
   board: BoardType;
   projectId: string;
   priorityFilter: PriorityFilter;
   onPriorityFilterChange: (filter: PriorityFilter) => void;
+  viewMode: BoardViewMode;
+  onViewModeChange: (mode: BoardViewMode) => void;
 }) {
   const actions = useBoardActions(projectId);
   const [editing, setEditing] = useState(false);
@@ -379,6 +450,28 @@ function BoardHeader({
           );
         })}
       </div>
+
+      <Tabs
+        value={viewMode}
+        onValueChange={(v) => {
+          if (v === "board" || v === "table") onViewModeChange(v);
+        }}
+      >
+        <TabsList aria-label="Board view" className="h-auto border border-border bg-card/50 p-1">
+          <TabsTrigger
+            value="board"
+            className="rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground data-[state=active]:border data-[state=active]:border-primary/40 data-[state=active]:bg-primary/15 data-[state=active]:text-primary data-[state=active]:shadow-none"
+          >
+            Kanban
+          </TabsTrigger>
+          <TabsTrigger
+            value="table"
+            className="rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground data-[state=active]:border data-[state=active]:border-primary/40 data-[state=active]:bg-primary/15 data-[state=active]:text-primary data-[state=active]:shadow-none"
+          >
+            Table
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
 
       <div className="ml-auto flex items-center gap-3">
         <button

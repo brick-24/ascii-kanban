@@ -241,4 +241,26 @@
   .card-label-blue {
     background-color: var(--label-blue);
   }
+
+  /* Frosted scrim and elevated surfaces for overlays, sheets, drawers, and menus */
+  .abyssal-overlay {
+    background: color-mix(in oklab, var(--background) 62%, transparent);
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+  }
+
+  .abyssal-surface {
+    background: color-mix(in oklab, var(--popover) 92%, transparent);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border-color: var(--border);
+  }
+
+  .terminal-table-row:hover {
+    background: color-mix(in oklab, var(--secondary) 55%, transparent);
+  }
+
+  .terminal-table-row[data-state="selected"] {
+    background: color-mix(in oklab, var(--primary) 12%, transparent);
+  }
 }

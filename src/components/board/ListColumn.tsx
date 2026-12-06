@@ -1,12 +1,15 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { X } from "lucide-react";
+import { Check, X } from "lucide-react";
 import {
   CARD_LABEL_COLORS,
   CARD_LABEL_COLOR_CLASS,
+  PRIORITY_LEVELS,
+  byPosition,
   isCardLabelColor,
+  useBoard,
   useBoardActions,
   type Card,
   type CardLabelColor,
@@ -14,17 +17,40 @@ import {
   type Priority,
 } from "./board-data";
 import { PriorityBadge, PriorityPicker } from "./PriorityBadge";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuPortal,
+  ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
 import { cn } from "@/lib/utils";
 
 const CARD_LABEL_META = new Map(CARD_LABEL_COLORS.map((c) => [c.id, c]));
+
+const PRIORITY_MENU_LABELS: Record<Priority, string> = {
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+};
+
+const PRIORITY_DOT_CLASSES: Record<Priority, string> = {
+  low: "bg-priority-low",
+  medium: "bg-priority-medium",
+  high: "bg-priority-high",
+};
 
 /** Small colour-only pill bar rendered at the top of a card when a label colour is set. */
 export function CardLabelPill({
   color,
   className,
 }: {
-  color?: CardLabelColor | null;
-  className?: string;
+  color?: CardLabelColor | null | undefined;
+  className?: string | undefined;
 }) {
   if (!color || !isCardLabelColor(color)) return null;
   const meta = CARD_LABEL_META.get(color);
@@ -46,7 +72,7 @@ export function CardLabelPicker({
 }: {
   value: CardLabelColor | null;
   onChange: (value: CardLabelColor | null) => void;
-  compact?: boolean;
+  compact?: boolean | undefined;
 }) {
   return (
     <div
@@ -97,14 +123,21 @@ export function ListColumn({
   list,
   cards,
   totalCardCount,
+  projectId,
+  allLists,
+  listCardCounts,
   onCardClick,
 }: {
   list: List;
   cards: Card[];
-  totalCardCount?: number;
+  totalCardCount?: number | undefined;
+  projectId?: string | undefined;
+  allLists?: readonly List[] | undefined;
+  listCardCounts?: ReadonlyMap<string, number> | undefined;
   onCardClick: (id: string) => void;
 }) {
-  const actions = useBoardActions();
+  const actions = useBoardActions(projectId);
+  const { data: boardData } = useBoard(projectId);
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: list.id,
     data: { type: "list" },
@@ -113,6 +146,24 @@ export function ListColumn({
   const [title, setTitle] = useState(list.title);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const deleteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const resolvedLists = useMemo(
+    () => [...(allLists ?? boardData?.lists ?? [list])].sort(byPosition),
+    [allLists, boardData?.lists, list],
+  );
+
+  const resolvedListCardCounts = useMemo<ReadonlyMap<string, number>>(() => {
+    if (listCardCounts) return listCardCounts;
+    const counts = new Map<string, number>();
+    if (boardData) {
+      for (const c of boardData.cards) {
+        counts.set(c.list_id, (counts.get(c.list_id) ?? 0) + 1);
+      }
+    } else {
+      counts.set(list.id, totalCardCount ?? cards.length);
+    }
+    return counts;
+  }, [listCardCounts, boardData, list.id, totalCardCount, cards.length]);
 
   useEffect(() => setTitle(list.title), [list.title]);
   useEffect(
@@ -199,49 +250,208 @@ export function ListColumn({
       <SortableContext items={cards.map((c) => c.id)} strategy={verticalListSortingStrategy}>
         <div className="board-scroll flex min-h-2 flex-1 flex-col gap-2 overflow-y-auto px-3 py-1">
           {cards.map((card) => (
-            <BoardCard key={card.id} card={card} onOpen={() => onCardClick(card.id)} />
+            <BoardCard
+              key={card.id}
+              card={card}
+              projectId={projectId}
+              lists={resolvedLists}
+              listCardCounts={resolvedListCardCounts}
+              onOpen={() => onCardClick(card.id)}
+            />
           ))}
         </div>
       </SortableContext>
 
-      <CardComposer listId={list.id} />
+      <CardComposer listId={list.id} projectId={projectId} />
     </div>
   );
 }
 
-function BoardCard({ card, onOpen }: { card: Card; onOpen: () => void }) {
+function BoardCard({
+  card,
+  projectId,
+  lists,
+  listCardCounts,
+  onOpen,
+}: {
+  card: Card;
+  projectId?: string | undefined;
+  lists: readonly List[];
+  listCardCounts: ReadonlyMap<string, number>;
+  onOpen: () => void;
+}) {
+  const actions = useBoardActions(projectId);
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: card.id,
     data: { type: "card", listId: card.list_id },
   });
 
   return (
-    <div
-      ref={setNodeRef}
-      style={{ transform: CSS.Translate.toString(transform), transition }}
-      {...attributes}
-      {...listeners}
-      onClick={onOpen}
-      className={`glass cursor-pointer rounded-lg border border-border/70 p-3 text-sm text-foreground shadow-sm transition-colors hover:border-primary/40 ${
-        isDragging ? "opacity-40" : ""
-      }`}
-    >
-      <CardLabelPill color={card.label_color} />
-      {card.priority && (
-        <div className="mb-1.5">
-          <PriorityBadge priority={card.priority} />
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        <div
+          ref={setNodeRef}
+          style={{ transform: CSS.Translate.toString(transform), transition }}
+          onPointerDown={(e) => {
+            if (e.button !== 0) return;
+            if (e.target instanceof Element && e.target.closest("[data-card-drag-handle]")) return;
+            listeners?.["onPointerDown"]?.(e);
+          }}
+          className={cn(
+            "glass group relative rounded-lg border border-border/70 text-sm text-foreground shadow-sm transition-colors hover:border-primary/40",
+            isDragging && "opacity-40",
+          )}
+        >
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={onOpen}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onOpen();
+              }
+            }}
+            className="w-full cursor-pointer rounded-lg p-3 pr-7 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <CardLabelPill color={card.label_color} />
+            {card.priority && (
+              <div className="mb-1.5">
+                <PriorityBadge priority={card.priority} />
+              </div>
+            )}
+            <p className="break-words">{card.title}</p>
+            {card.description && (
+              <p className="mt-1.5 line-clamp-2 text-xs text-muted-foreground">
+                {card.description}
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            data-card-drag-handle
+            {...attributes}
+            {...listeners}
+            aria-label={`Drag card ${card.title}`}
+            className="absolute right-1.5 top-2 touch-none cursor-grab rounded p-0.5 text-xs text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring group-hover:opacity-100 active:cursor-grabbing"
+          >
+            ⠿
+          </button>
         </div>
-      )}
-      <p className="break-words">{card.title}</p>
-      {card.description && (
-        <p className="mt-1.5 line-clamp-2 text-xs text-muted-foreground">{card.description}</p>
-      )}
-    </div>
+      </ContextMenuTrigger>
+
+      <ContextMenuContent className="abyssal-surface w-52 font-mono text-xs">
+        <ContextMenuItem onSelect={onOpen}>Open inspector</ContextMenuItem>
+        <ContextMenuSeparator />
+
+        <ContextMenuSub>
+          <ContextMenuSubTrigger>Priority</ContextMenuSubTrigger>
+          <ContextMenuPortal>
+            <ContextMenuSubContent className="abyssal-surface font-mono text-xs">
+              <ContextMenuItem
+                onSelect={() => void actions.updateCard(card.id, { priority: null })}
+              >
+                None
+                {!card.priority && <Check className="ml-auto h-3.5 w-3.5" />}
+              </ContextMenuItem>
+              {PRIORITY_LEVELS.map((p) => (
+                <ContextMenuItem
+                  key={p}
+                  onSelect={() => void actions.updateCard(card.id, { priority: p })}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={cn("mr-2 h-2 w-2 rounded-full", PRIORITY_DOT_CLASSES[p])}
+                  />
+                  {PRIORITY_MENU_LABELS[p]}
+                  {card.priority === p && <Check className="ml-auto h-3.5 w-3.5" />}
+                </ContextMenuItem>
+              ))}
+            </ContextMenuSubContent>
+          </ContextMenuPortal>
+        </ContextMenuSub>
+
+        <ContextMenuSub>
+          <ContextMenuSubTrigger>Label colour</ContextMenuSubTrigger>
+          <ContextMenuPortal>
+            <ContextMenuSubContent className="abyssal-surface font-mono text-xs">
+              <ContextMenuItem
+                onSelect={() => void actions.updateCard(card.id, { label_color: null })}
+              >
+                None
+                {!card.label_color && <Check className="ml-auto h-3.5 w-3.5" />}
+              </ContextMenuItem>
+              {CARD_LABEL_COLORS.map((opt) => (
+                <ContextMenuItem
+                  key={opt.id}
+                  onSelect={() => void actions.updateCard(card.id, { label_color: opt.id })}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={cn("mr-2 h-2.5 w-4 rounded-full", opt.className)}
+                  />
+                  {opt.label}
+                  {card.label_color === opt.id && <Check className="ml-auto h-3.5 w-3.5" />}
+                </ContextMenuItem>
+              ))}
+            </ContextMenuSubContent>
+          </ContextMenuPortal>
+        </ContextMenuSub>
+
+        <ContextMenuSub>
+          <ContextMenuSubTrigger>Move to list</ContextMenuSubTrigger>
+          <ContextMenuPortal>
+            <ContextMenuSubContent className="abyssal-surface font-mono text-xs">
+              {lists.map((l) => {
+                const isCurrent = l.id === card.list_id;
+                return (
+                  <ContextMenuItem
+                    key={l.id}
+                    disabled={isCurrent}
+                    onSelect={() => {
+                      if (!isCurrent) {
+                        actions.moveCardLocal(card.id, l.id, listCardCounts.get(l.id) ?? 0);
+                      }
+                    }}
+                  >
+                    <span className="truncate">{l.title}</span>
+                    {isCurrent && <Check className="ml-auto h-3.5 w-3.5 shrink-0" />}
+                  </ContextMenuItem>
+                );
+              })}
+            </ContextMenuSubContent>
+          </ContextMenuPortal>
+        </ContextMenuSub>
+
+        <ContextMenuSeparator />
+
+        <ContextMenuItem
+          onSelect={() =>
+            void actions.addCard(card.list_id, `${card.title} (copy)`, {
+              description: card.description ?? null,
+              priority: card.priority ?? null,
+              label_color: card.label_color ?? null,
+            })
+          }
+        >
+          Duplicate card
+        </ContextMenuItem>
+
+        <ContextMenuSeparator />
+
+        <ContextMenuItem
+          className="text-destructive focus:bg-destructive/15 focus:text-destructive"
+          onSelect={() => void actions.deleteCard(card.id)}
+        >
+          Delete card
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
   );
 }
 
-function CardComposer({ listId }: { listId: string }) {
-  const actions = useBoardActions();
+function CardComposer({ listId, projectId }: { listId: string; projectId?: string | undefined }) {
+  const actions = useBoardActions(projectId);
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
