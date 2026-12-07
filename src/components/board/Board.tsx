@@ -19,15 +19,17 @@ import {
   horizontalListSortingStrategy,
   sortableKeyboardCoordinates,
 } from "@dnd-kit/sortable";
-import { ArrowLeft, Bot, Check, Copy, Plus } from "lucide-react";
+import { Activity, ArrowLeft, Bot, Check, Copy, Plus } from "lucide-react";
 import {
   boardQueryKey,
   byPosition,
   getActiveProjectId,
+  getBoardProgress,
   importBoardPayload,
   useBoard,
   useBoardActions,
   type Board as BoardType,
+  type BoardProgress,
   type Card,
   type Priority,
 } from "./board-data";
@@ -35,8 +37,10 @@ import { CardLabelPill, ListColumn } from "./ListColumn";
 import { CardDetail } from "./CardDetail";
 import { BoardTableView } from "./BoardTableView";
 import { PriorityBadge } from "./PriorityBadge";
+import { TelemetryDashboard } from "./TelemetryDashboard";
 import { decodeImportPayload } from "@/lib/agent-import";
 import { cn } from "@/lib/utils";
+import { Progress } from "@/components/ui/progress";
 import {
   Dialog,
   DialogContent,
@@ -155,6 +159,8 @@ export function Board() {
     });
   }, [importParam, navigate, projectId, queryClient]);
 
+  const progress = useMemo(() => (data ? getBoardProgress(data) : null), [data]);
+
   const lists = useMemo(() => (data ? [...data.lists].sort(byPosition) : []), [data]);
   const cardsByList = useMemo(() => {
     const map = new Map<string, Card[]>();
@@ -195,7 +201,7 @@ export function Board() {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
-  if (isLoading || !data) {
+  if (isLoading || !data || !progress) {
     return (
       <div className="relative z-10 flex h-screen flex-col items-center justify-center gap-3">
         <p className="text-sm text-muted-foreground">{isLoading ? "Filling the tank…" : ""}</p>
@@ -285,6 +291,7 @@ export function Board() {
         key={data.board.id}
         board={data.board}
         projectId={projectId}
+        progress={progress}
         priorityFilter={priorityFilter}
         onPriorityFilterChange={setPriorityFilter}
         viewMode={viewMode}
@@ -366,6 +373,7 @@ export function Board() {
 function BoardHeader({
   board,
   projectId,
+  progress,
   priorityFilter,
   onPriorityFilterChange,
   viewMode,
@@ -373,6 +381,7 @@ function BoardHeader({
 }: {
   board: BoardType;
   projectId: string;
+  progress: BoardProgress;
   priorityFilter: PriorityFilter;
   onPriorityFilterChange: (filter: PriorityFilter) => void;
   viewMode: BoardViewMode;
@@ -382,6 +391,7 @@ function BoardHeader({
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(board.title);
   const [agentOpen, setAgentOpen] = useState(false);
+  const [telemetryOpen, setTelemetryOpen] = useState(false);
 
   const saveTitle = () => {
     setEditing(false);
@@ -473,7 +483,24 @@ function BoardHeader({
         </TabsList>
       </Tabs>
 
-      <div className="ml-auto flex items-center gap-3">
+      <div className="ml-auto flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          data-testid="board-progress-trigger"
+          aria-label="Open board telemetry"
+          onClick={() => setTelemetryOpen(true)}
+          className="inline-flex items-center gap-2.5 rounded-lg border border-border bg-card/50 px-3 py-1.5 text-xs transition-colors hover:border-primary/50 hover:bg-secondary/60"
+        >
+          <Activity className="h-3.5 w-3.5 shrink-0 text-primary" />
+          <span className="font-mono font-medium tabular-nums text-foreground">
+            {progress.doneCards}/{progress.totalCards} done · {progress.completionPercent}%
+          </span>
+          <Progress
+            value={progress.completionPercent}
+            aria-label="Board completion progress"
+            className="h-1.5 w-16 sm:w-20"
+          />
+        </button>
         <button
           type="button"
           onClick={() => setAgentOpen(true)}
@@ -488,6 +515,12 @@ function BoardHeader({
           <ArrowLeft className="h-3.5 w-3.5" /> Projects
         </Link>
       </div>
+      <TelemetryDashboard
+        open={telemetryOpen}
+        onOpenChange={setTelemetryOpen}
+        boardTitle={board.title}
+        progress={progress}
+      />
       <ConnectAgentDialog open={agentOpen} onOpenChange={setAgentOpen} projectName={board.title} />
     </header>
   );

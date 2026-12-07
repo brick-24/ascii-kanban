@@ -1,14 +1,17 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ArrowRight, FolderKanban, Plus, Trash2 } from "lucide-react";
 import { AsciiBackground } from "@/components/ascii-ocean/AsciiBackground";
 import {
   createProject,
   deleteProject,
+  getProjectProgressSummary,
   listProjects,
   setActiveProjectId,
   type Project,
+  type ProjectProgressSummary,
 } from "@/components/board/board-data";
+import { Progress } from "@/components/ui/progress";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -39,6 +42,14 @@ function Index() {
   useEffect(() => {
     setProjects(listProjects());
   }, []);
+
+  const progressByProject = useMemo(
+    () =>
+      new Map<string, ProjectProgressSummary>(
+        projects.map((project) => [project.id, getProjectProgressSummary(project.id)]),
+      ),
+    [projects],
+  );
 
   function handleOpen(projectId: string) {
     setActiveProjectId(projectId);
@@ -104,33 +115,58 @@ function Index() {
             </div>
           ) : (
             <ul className="board-scroll flex max-h-64 flex-col gap-2 overflow-y-auto pr-1">
-              {projects.map((project) => (
-                <li
-                  key={project.id}
-                  className="group flex items-center gap-2 rounded-xl border border-border bg-secondary/40 p-2 transition-colors hover:border-primary/50 hover:bg-secondary/70"
-                >
-                  <button
-                    type="button"
-                    onClick={() => handleOpen(project.id)}
-                    className="flex min-w-0 flex-1 items-center gap-3 px-2 py-1.5 text-left"
+              {projects.map((project) => {
+                const summary = progressByProject.get(project.id) ?? {
+                  projectId: project.id,
+                  totalCards: 0,
+                  doneCards: 0,
+                  remainingCards: 0,
+                  completionPercent: 0,
+                };
+
+                return (
+                  <li
+                    key={project.id}
+                    className="group flex items-center gap-2 rounded-xl border border-border bg-secondary/40 p-2 transition-colors hover:border-primary/50 hover:bg-secondary/70"
                   >
-                    <FolderKanban className="h-4 w-4 shrink-0 text-primary" />
-                    <span className="truncate text-sm font-medium text-foreground">
-                      {project.title}
-                    </span>
-                    <ArrowRight className="ml-auto h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(project.id)}
-                    aria-label={`Delete ${project.title}`}
-                    title={`Delete ${project.title}`}
-                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </li>
-              ))}
+                    <button
+                      type="button"
+                      onClick={() => handleOpen(project.id)}
+                      className="flex min-w-0 flex-1 items-center gap-3 px-2 py-1.5 text-left"
+                    >
+                      <FolderKanban className="h-4 w-4 shrink-0 text-primary" />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-sm font-medium text-foreground">
+                            {project.title}
+                          </span>
+                          <span
+                            data-testid={`project-progress-text-${project.id}`}
+                            className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground"
+                          >
+                            {summary.doneCards}/{summary.totalCards} · {summary.completionPercent}%
+                          </span>
+                        </div>
+                        <Progress
+                          value={summary.completionPercent}
+                          aria-label={`${project.title} completion progress`}
+                          className="mt-1.5 h-1.5"
+                        />
+                      </div>
+                      <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(project.id)}
+                      aria-label={`Delete ${project.title}`}
+                      title={`Delete ${project.title}`}
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>

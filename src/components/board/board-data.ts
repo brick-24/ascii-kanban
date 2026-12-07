@@ -21,6 +21,7 @@ export type List = {
   title: string;
   position: number;
   created_at: string;
+  is_done?: boolean | undefined;
 };
 
 export type Priority = "low" | "medium" | "high";
@@ -67,6 +68,72 @@ export type Card = {
   label_color?: CardLabelColor | null;
   position: number;
   created_at: string;
+  completed?: boolean | undefined;
+  due_date?: string | null | undefined;
+  subtasks?: ReadonlyArray<{ id: string; title: string; done: boolean }> | undefined;
+};
+
+export type PriorityBreakdownKey = Priority | "none";
+export type LabelBreakdownKey = CardLabelColor | "none";
+
+export type ListProgressItem = {
+  listId: string;
+  title: string;
+  isDoneList: boolean;
+  total: number;
+  done: number;
+  remaining: number;
+};
+
+export type PriorityBreakdownItem = {
+  priority: PriorityBreakdownKey;
+  label: string;
+  total: number;
+  done: number;
+  remaining: number;
+};
+
+export type LabelBreakdownItem = {
+  color: LabelBreakdownKey;
+  label: string;
+  total: number;
+  done: number;
+  remaining: number;
+};
+
+export type SubtaskSummary = {
+  total: number;
+  done: number;
+  remaining: number;
+  completionPercent: number;
+};
+
+export type DueDateSummary = {
+  withDueDate: number;
+  overdue: number;
+  dueSoon: number;
+  completedWithDueDate: number;
+};
+
+export type BoardProgress = {
+  totalCards: number;
+  doneCards: number;
+  remainingCards: number;
+  completionPercent: number;
+  hasDoneList: boolean;
+  byList: ListProgressItem[];
+  byPriority: PriorityBreakdownItem[];
+  byLabel: LabelBreakdownItem[];
+  subtasks: SubtaskSummary | null;
+  dueDates: DueDateSummary | null;
+};
+
+export type ProjectProgressSummary = {
+  projectId: string;
+  totalCards: number;
+  doneCards: number;
+  remainingCards: number;
+  completionPercent: number;
 };
 
 export type BoardData = {
@@ -86,6 +153,168 @@ const DEFAULT_PROJECT_ID = "board_main";
 
 export const byPosition = (a: { position: number }, b: { position: number }) =>
   a.position - b.position;
+
+const DUE_SOON_WINDOW_MS = 48 * 60 * 60 * 1000;
+
+const PRIORITY_BUCKETS: ReadonlyArray<{ priority: PriorityBreakdownKey; label: string }> = [
+  { priority: "high", label: "High" },
+  { priority: "medium", label: "Medium" },
+  { priority: "low", label: "Low" },
+  { priority: "none", label: "None" },
+];
+
+const LABEL_BUCKETS: ReadonlyArray<{ color: LabelBreakdownKey; label: string }> = [
+  ...CARD_LABEL_COLORS.map((c) => ({ color: c.id as LabelBreakdownKey, label: c.label })),
+  { color: "none", label: "None" },
+];
+
+function incrementBucket(
+  map: Map<string, { total: number; done: number }>,
+  key: string,
+  done: boolean,
+) {
+  const entry = map.get(key);
+  if (entry) {
+    entry.total += 1;
+    if (done) entry.done += 1;
+  } else {
+    map.set(key, { total: 1, done: done ? 1 : 0 });
+  }
+}
+
+/** Returns whether a list represents completed work. */
+export function isDoneList(list: List): boolean {
+  if (typeof list.is_done === "boolean") return list.is_done;
+  return list.title.trim().toLowerCase() === "done";
+}
+
+/** Returns whether a card is completed, preferring its explicit flag over its list. */
+export function isCardDone(card: Card, list?: List): boolean {
+  if (typeof card.completed === "boolean") return card.completed;
+  return list ? isDoneList(list) : false;
+}
+
+/** Computes completion, list, priority, label, subtask, and due-date metrics for a board. */
+export function getBoardProgress(data: BoardData, now: Date = new Date()): BoardProgress {
+  const sortedLists = [...data.lists].sort(byPosition);
+  const listById = new Map(sortedLists.map((l) => [l.id, l]));
+  const hasDoneList = sortedLists.some((l) => isDoneList(l));
+
+  const listCounts = new Map<string, { total: number; done: number }>();
+  const priorityCounts = new Map<string, { total: number; done: number }>();
+  const labelCounts = new Map<string, { total: number; done: number }>();
+
+  let doneCards = 0;
+  let subtaskTotal = 0;
+  let subtaskDone = 0;
+  let withDueDate = 0;
+  let overdue = 0;
+  let dueSoon = 0;
+  let completedWithDueDate = 0;
+  const nowMs = now.getTime();
+
+  for (const card of data.cards) {
+    const done = isCardDone(card, listById.get(card.list_id));
+    if (done) doneCards += 1;
+
+    incrementBucket(listCounts, card.list_id, done);
+
+    const priorityKey: PriorityBreakdownKey =
+      card.priority === "high" || card.priority === "medium" || card.priority === "low"
+        ? card.priority
+        : "none";
+    incrementBucket(priorityCounts, priorityKey, done);
+
+    const labelKey: LabelBreakdownKey =
+      card.label_color && isCardLabelColor(card.label_color) ? card.label_color : "none";
+    incrementBucket(labelCounts, labelKey, done);
+
+    for (const subtask of card.subtasks ?? []) {
+      subtaskTotal += 1;
+      if (subtask.done) subtaskDone += 1;
+    }
+
+    if (typeof card.due_date === "string" && card.due_date.trim() !== "") {
+      const dueMs = Date.parse(card.due_date);
+      if (!Number.isNaN(dueMs)) {
+        withDueDate += 1;
+        if (done) {
+          completedWithDueDate += 1;
+        } else if (dueMs < nowMs) {
+          overdue += 1;
+        } else if (dueMs <= nowMs + DUE_SOON_WINDOW_MS) {
+          dueSoon += 1;
+        }
+      }
+    }
+  }
+
+  const totalCards = data.cards.length;
+  const remainingCards = totalCards - doneCards;
+  const completionPercent = totalCards === 0 ? 0 : Math.round((doneCards / totalCards) * 100);
+
+  const byList: ListProgressItem[] = sortedLists.map((list) => {
+    const counts = listCounts.get(list.id);
+    const total = counts?.total ?? 0;
+    const done = counts?.done ?? 0;
+    return {
+      listId: list.id,
+      title: list.title,
+      isDoneList: isDoneList(list),
+      total,
+      done,
+      remaining: total - done,
+    };
+  });
+
+  const byPriority: PriorityBreakdownItem[] = PRIORITY_BUCKETS.map(({ priority, label }) => {
+    const counts = priorityCounts.get(priority);
+    const total = counts?.total ?? 0;
+    const done = counts?.done ?? 0;
+    return { priority, label, total, done, remaining: total - done };
+  });
+
+  const byLabel: LabelBreakdownItem[] = LABEL_BUCKETS.map(({ color, label }) => {
+    const counts = labelCounts.get(color);
+    const total = counts?.total ?? 0;
+    const done = counts?.done ?? 0;
+    return { color, label, total, done, remaining: total - done };
+  });
+
+  const subtasks: SubtaskSummary | null =
+    subtaskTotal === 0
+      ? null
+      : {
+          total: subtaskTotal,
+          done: subtaskDone,
+          remaining: subtaskTotal - subtaskDone,
+          completionPercent: Math.round((subtaskDone / subtaskTotal) * 100),
+        };
+
+  const dueDates: DueDateSummary | null =
+    withDueDate === 0 ? null : { withDueDate, overdue, dueSoon, completedWithDueDate };
+
+  return {
+    totalCards,
+    doneCards,
+    remainingCards,
+    completionPercent,
+    hasDoneList,
+    byList,
+    byPriority,
+    byLabel,
+    subtasks,
+    dueDates,
+  };
+}
+
+/** Loads a project's board from localStorage and returns its progress summary. */
+export function getProjectProgressSummary(projectId: string): ProjectProgressSummary {
+  const { totalCards, doneCards, remainingCards, completionPercent } = getBoardProgress(
+    loadBoardFromStorage(projectId),
+  );
+  return { projectId, totalCards, doneCards, remainingCards, completionPercent };
+}
 
 function getDefaultBoardData(projectId: string, title = "My Ocean Board"): BoardData {
   const now = new Date().toISOString();
