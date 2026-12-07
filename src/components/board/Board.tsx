@@ -487,7 +487,7 @@ function BoardHeader({
         <button
           type="button"
           data-testid="board-progress-trigger"
-          aria-label="Open board telemetry"
+aria-label={`Open board telemetry: ${progress.doneCards} of ${progress.totalCards} cards done, ${progress.completionPercent}%`}
           onClick={() => setTelemetryOpen(true)}
           className="inline-flex items-center gap-2.5 rounded-lg border border-border bg-card/50 px-3 py-1.5 text-xs transition-colors hover:border-primary/50 hover:bg-secondary/60"
         >
