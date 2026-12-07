@@ -28,10 +28,38 @@ Object.defineProperty(window, "matchMedia", {
 });
 
 if (typeof globalThis.ResizeObserver === "undefined") {
-  class ResizeObserverShim {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
+  class ResizeObserverShim implements ResizeObserver {
+    private readonly callback: ResizeObserverCallback;
+
+    constructor(callback: ResizeObserverCallback) {
+      this.callback = callback;
+    }
+
+    observe(target: Element): void {
+      this.callback(
+        [
+          {
+            target,
+            contentRect: {
+              width: 480,
+              height: 240,
+              top: 0,
+              left: 0,
+              bottom: 240,
+              right: 480,
+              x: 0,
+              y: 0,
+              toJSON: () => ({}),
+            },
+          } as unknown as ResizeObserverEntry,
+        ],
+        this as unknown as ResizeObserver,
+      );
+    }
+
+    unobserve(): void {}
+
+    disconnect(): void {}
   }
 
   Object.defineProperty(globalThis, "ResizeObserver", {
