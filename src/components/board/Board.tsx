@@ -245,6 +245,7 @@ export function Board() {
     if (overData?.type === "card" && overData.listId) {
       toListId = overData.listId;
       if (toListId === activeListId) return;
+      // Resolve indices by id against the unfiltered cardsByList so priority-filtered views stay consistent.
       const target = cardsByList.get(toListId) ?? [];
       const idx = target.findIndex((c) => c.id === e.over!.id);
       if (idx < 0) return;
@@ -258,7 +259,6 @@ export function Board() {
     }
     actions.moveCardLocal(String(e.active.id), toListId, toIndex);
     setActiveCard((c) => (c ? { ...c, list_id: toListId! } : c));
-    activeSourceList.current = toListId;
   }
 
   function onDragEnd(e: DragEndEvent) {
@@ -266,7 +266,28 @@ export function Board() {
     const type = e.active.data.current?.["type"];
     if (type === "card") {
       const card = data?.cards.find((c) => c.id === e.active.id);
-      if (card) void actions.persistCardMove(card.list_id, card.list_id);
+      if (card) {
+        const overData = e.over?.data.current as { type?: string; listId?: string } | undefined;
+        if (
+          e.over &&
+          overData?.type === "card" &&
+          overData.listId === card.list_id &&
+          // Only a true same-list reorder: if onDragOver already moved the card across lists,
+          // card.list_id (and the sortable's live data.listId) now point at the destination,
+          // and re-applying moveCardLocal would shift the drop by one slot.
+          card.list_id === activeSourceList.current &&
+          e.over.id !== e.active.id
+        ) {
+          // Resolve against unfiltered cardsByList by id so priority-filtered drops map to the true index.
+          const overIdx = (cardsByList.get(card.list_id) ?? []).findIndex(
+            (c) => c.id === e.over!.id,
+          );
+          if (overIdx >= 0) {
+            actions.moveCardLocal(card.id, card.list_id, overIdx);
+          }
+        }
+        void actions.persistCardMove(card.list_id, card.list_id);
+      }
     } else if (type === "list" && e.over) {
       const overData = e.over.data.current as { type?: string; listId?: string } | undefined;
       const overListId = overData?.type === "list" ? String(e.over.id) : (overData?.listId ?? null);
