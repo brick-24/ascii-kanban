@@ -8,7 +8,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import type { DndContext, DragEndEvent, DragStartEvent } from "@dnd-kit/core";
+import type { DndContext, DragEndEvent, DragOverEvent, DragStartEvent } from "@dnd-kit/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 let capturedDndProps: ComponentProps<typeof DndContext> | null = null;
@@ -380,5 +380,122 @@ describe("Board same-list card DnD integration", () => {
       "High Second",
       "High First",
     ]);
+  });
+
+  it("cross-list drop keeps the onDragOver insertion slot (does not re-move in onDragEnd)", async () => {
+    const project = createProject("Cross-List Slot");
+    const initial = loadBoardFromStorage(project.id);
+    const [listA, listB] = [...initial.lists].sort(byPosition);
+    const sourceList = listA!;
+    const targetList = listB!;
+    const now = "2026-12-01T12:00:00.000Z";
+
+    const seeded: BoardData = {
+      ...initial,
+      cards: [
+        {
+          id: "c_a1",
+          list_id: sourceList.id,
+          title: "Card A1",
+          description: null,
+          priority: "medium",
+          position: 1000,
+          created_at: now,
+        },
+        {
+          id: "c_b1",
+          list_id: targetList.id,
+          title: "Card B1",
+          description: null,
+          priority: "medium",
+          position: 1000,
+          created_at: now,
+        },
+        {
+          id: "c_b2",
+          list_id: targetList.id,
+          title: "Card B2",
+          description: null,
+          priority: "medium",
+          position: 2000,
+          created_at: now,
+        },
+      ],
+    };
+
+    await renderBoardRoute(project.id, seeded);
+    expect(getListCardTitles(container, sourceList.title)).toEqual(["Card A1"]);
+    expect(getListCardTitles(container, targetList.title)).toEqual(["Card B1", "Card B2"]);
+
+    const startEvent = {
+      active: {
+        id: "c_a1",
+        data: { current: { type: "card", listId: sourceList.id } },
+        rect: { current: { initial: null, translated: null } },
+      },
+      activatorEvent: new Event("pointerdown"),
+    } as unknown as DragStartEvent;
+
+    await act(async () => {
+      capturedDndProps?.onDragStart?.(startEvent);
+    });
+
+    const overEvent = {
+      active: {
+        id: "c_a1",
+        data: { current: { type: "card", listId: sourceList.id } },
+        rect: { current: { initial: null, translated: null } },
+      },
+      over: {
+        id: "c_b2",
+        data: { current: { type: "card", listId: targetList.id } },
+        rect: { width: 200, height: 60, top: 0, left: 0, right: 200, bottom: 60 },
+        disabled: false,
+      },
+      collisions: null,
+      delta: { x: 200, y: 0 },
+      activatorEvent: new Event("pointermove"),
+    } as unknown as DragOverEvent;
+
+    await act(async () => {
+      capturedDndProps?.onDragOver?.(overEvent);
+    });
+    await flush();
+
+    // After onDragOver, Card A1's sortable re-renders with listId = targetList.id.
+    const endEvent = {
+      active: {
+        id: "c_a1",
+        data: { current: { type: "card", listId: targetList.id } },
+        rect: { current: { initial: null, translated: null } },
+      },
+      over: {
+        id: "c_b2",
+        data: { current: { type: "card", listId: targetList.id } },
+        rect: { width: 200, height: 60, top: 0, left: 0, right: 200, bottom: 60 },
+        disabled: false,
+      },
+      collisions: null,
+      delta: { x: 200, y: 0 },
+      activatorEvent: new Event("pointerup"),
+    } as unknown as DragEndEvent;
+
+    await act(async () => {
+      capturedDndProps?.onDragEnd?.(endEvent);
+    });
+    await flush();
+
+    expect(getListCardTitles(container, sourceList.title)).toEqual([]);
+    expect(getListCardTitles(container, targetList.title)).toEqual([
+      "Card B1",
+      "Card A1",
+      "Card B2",
+    ]);
+
+    const storedTarget = loadBoardFromStorage(project.id)
+      .cards.filter((c) => c.list_id === targetList.id)
+      .sort(byPosition);
+    expect(storedTarget.map((c) => c.id)).toEqual(["c_b1", "c_a1", "c_b2"]);
+    expect(storedTarget.map((c) => c.position)).toEqual([1000, 2000, 3000]);
   });
 });

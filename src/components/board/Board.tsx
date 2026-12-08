@@ -259,7 +259,6 @@ export function Board() {
     }
     actions.moveCardLocal(String(e.active.id), toListId, toIndex);
     setActiveCard((c) => (c ? { ...c, list_id: toListId! } : c));
-    activeSourceList.current = toListId;
   }
 
   function onDragEnd(e: DragEndEvent) {
@@ -273,6 +272,10 @@ export function Board() {
           e.over &&
           overData?.type === "card" &&
           overData.listId === card.list_id &&
+          // Only a true same-list reorder: if onDragOver already moved the card across lists,
+          // card.list_id (and the sortable's live data.listId) now point at the destination,
+          // and re-applying moveCardLocal would shift the drop by one slot.
+          card.list_id === activeSourceList.current &&
           e.over.id !== e.active.id
         ) {
           // Resolve against unfiltered cardsByList by id so priority-filtered drops map to the true index.
