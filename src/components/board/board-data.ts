@@ -676,7 +676,14 @@ export function useBoardActions(projectId?: string) {
   };
   void fail;
 
-  /** Optimistically move a card (across lists) and renumber affected lists. */
+  /**
+   * Optimistically move a card (within or across lists) and renumber affected lists.
+   *
+   * `toIndex` is the insertion index in the destination list with the moved card removed
+   * (so for same-list moves, passing the target card's index in the full list gives
+   * `arrayMove` semantics: dragging down places the card after the target card, and
+   * dragging up places it before).
+   */
   const moveCardLocal = (cardId: string, toListId: string, toIndex: number) => {
     patch((d) => {
       const card = d.cards.find((c) => c.id === cardId);
@@ -690,7 +697,7 @@ export function useBoardActions(projectId?: string) {
       const renumber = (arr: Card[]) =>
         arr.forEach((c, i) => renumbered.set(c.id, { ...c, position: (i + 1) * STEP }));
       if (fromListId !== toListId) {
-        renumber(rest.filter((c) => c.list_id === fromListId));
+        renumber(rest.filter((c) => c.list_id === fromListId).sort(byPosition));
       }
       renumber(target);
       return { ...d, cards: d.cards.map((c) => renumbered.get(c.id) ?? c) };
