@@ -7,12 +7,12 @@ import {
   DragOverlay,
   KeyboardSensor,
   PointerSensor,
-  closestCorners,
   useSensor,
   useSensors,
   type DragEndEvent,
   type DragOverEvent,
   type DragStartEvent,
+  type UniqueIdentifier,
 } from "@dnd-kit/core";
 import {
   SortableContext,
@@ -38,6 +38,7 @@ import { CardDetail } from "./CardDetail";
 import { BoardTableView } from "./BoardTableView";
 import { PriorityBadge } from "./PriorityBadge";
 import { TelemetryDashboard } from "./TelemetryDashboard";
+import { createBoardCollisionDetection } from "./collision-detection";
 import { decodeImportPayload } from "@/lib/agent-import";
 import { cn } from "@/lib/utils";
 import { Progress } from "@/components/ui/progress";
@@ -102,6 +103,8 @@ export function Board() {
   const actions = useBoardActions(projectId);
   const [activeCard, setActiveCard] = useState<Card | null>(null);
   const activeSourceList = useRef<string | null>(null);
+  const activeCurrentList = useRef<string | null>(null);
+  const lastOverId = useRef<UniqueIdentifier | null>(null);
   const dragJustEnded = useRef(0);
   const [detailCardId, setDetailCardId] = useState<string | null>(null);
   const [priorityFilter, setPriorityFilter] = useState<PriorityFilter>("all");
@@ -123,6 +126,15 @@ export function Board() {
       // Ignore storage write errors (e.g. private browsing / quota exceeded).
     }
   };
+
+  const collisionDetection = useMemo(
+    () =>
+      createBoardCollisionDetection({
+        activeListIdRef: activeCurrentList,
+        lastOverIdRef: lastOverId,
+      }),
+    [],
+  );
 
   useEffect(() => {
     if (!importParam || processedImportRef.current === importParam) return;
@@ -230,6 +242,8 @@ export function Board() {
       if (card) {
         setActiveCard(card);
         activeSourceList.current = card.list_id;
+        activeCurrentList.current = card.list_id;
+        lastOverId.current = card.id;
       }
     }
   }
@@ -237,7 +251,8 @@ export function Board() {
   function onDragOver(e: DragOverEvent) {
     if (e.active.data.current?.["type"] !== "card" || !e.over) return;
     const overData = e.over.data.current as { type?: string; listId?: string } | undefined;
-    const activeListId = e.active.data.current?.["listId"] as string | undefined;
+    const activeListId =
+      activeCurrentList.current ?? (e.active.data.current?.["listId"] as string | undefined);
     if (!activeListId) return;
 
     let toListId: string | null = null;
@@ -259,6 +274,7 @@ export function Board() {
     }
     actions.moveCardLocal(String(e.active.id), toListId, toIndex);
     setActiveCard((c) => (c ? { ...c, list_id: toListId! } : c));
+    activeCurrentList.current = toListId;
   }
 
   function onDragEnd(e: DragEndEvent) {
@@ -298,6 +314,15 @@ export function Board() {
     }
     setActiveCard(null);
     activeSourceList.current = null;
+    activeCurrentList.current = null;
+    lastOverId.current = null;
+  }
+
+  function onDragCancel() {
+    setActiveCard(null);
+    activeSourceList.current = null;
+    activeCurrentList.current = null;
+    lastOverId.current = null;
   }
 
   const detailCard = detailCardId ? (data.cards.find((c) => c.id === detailCardId) ?? null) : null;
@@ -322,10 +347,11 @@ export function Board() {
       {viewMode === "board" ? (
         <DndContext
           sensors={sensors}
-          collisionDetection={closestCorners}
+          collisionDetection={collisionDetection}
           onDragStart={onDragStart}
           onDragOver={onDragOver}
           onDragEnd={onDragEnd}
+          onDragCancel={onDragCancel}
         >
           <div className="board-scroll flex flex-1 items-stretch gap-4 overflow-x-auto overflow-y-hidden px-6 pb-6 pt-1">
             <SortableContext
