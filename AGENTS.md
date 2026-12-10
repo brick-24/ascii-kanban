@@ -14,3 +14,9 @@
 - Design system: single dark "abyssal terminal" theme defined only in
   `src/styles.css` (Geist Mono, bioluminescent cyan primary). Do not hardcode
   colors in components.
+
+## Git workflow
+
+- Before making any code changes in a git repository, run `git status --short --branch` and `git fetch --prune`.
+- If the current branch tracks an upstream remote and is behind with a clean working tree, pull the latest changes (`git pull --ff-only`) before starting work.
+- If the working tree has uncommitted changes or the branch has diverged from its upstream, stop and report the git state to the user before editing.
