@@ -417,7 +417,7 @@ export function listProjects(): Project[] {
           title: legacy.board.title || "My Ocean Board",
           created_at: legacy.board.created_at || new Date().toISOString(),
         };
-        saveBoardToStorage(migrated.id, legacy);
+        writeBoardData(migrated.id, legacy);
         saveProjectsIndex([migrated]);
         return [migrated];
       }
@@ -432,15 +432,34 @@ export function listProjects(): Project[] {
     title: starterData.board.title,
     created_at: starterData.board.created_at,
   };
-  saveBoardToStorage(starter.id, starterData);
+  writeBoardData(starter.id, starterData);
   saveProjectsIndex([starter]);
   return [starter];
+}
+
+/**
+ * Registers the default project in an empty index so the board that /board opens is
+ * always listed. Board data already saved under that id (e.g. orphaned by an earlier
+ * delete-all) is kept and its title reused; otherwise an empty default board is saved.
+ */
+function ensureDefaultProjectRegistered(): Project[] {
+  const existing = readStoredBoard(DEFAULT_PROJECT_ID);
+  const data = existing ?? { ...getDefaultBoardData(DEFAULT_PROJECT_ID), cards: [] as Card[] };
+  if (!existing) writeBoardData(DEFAULT_PROJECT_ID, data);
+  const project: Project = {
+    id: DEFAULT_PROJECT_ID,
+    title: data.board.title || "My Ocean Board",
+    created_at: data.board.created_at || new Date().toISOString(),
+  };
+  saveProjectsIndex([project]);
+  return [project];
 }
 
 /** Resolves the active project id from URL search params or localStorage. */
 export function getActiveProjectId(): string {
   if (typeof window === "undefined") return DEFAULT_PROJECT_ID;
-  const projects = listProjects();
+  let projects = listProjects();
+  if (projects.length === 0) projects = ensureDefaultProjectRegistered();
 
   const paramId = new URLSearchParams(window.location.search).get("project");
   if (paramId && projects.some((p) => p.id === paramId)) {
@@ -454,7 +473,7 @@ export function getActiveProjectId(): string {
   }
 
   const fallback = projects[0]?.id ?? DEFAULT_PROJECT_ID;
-  if (projects.length > 0) setActiveProjectId(fallback);
+  setActiveProjectId(fallback);
   return fallback;
 }
 
@@ -477,7 +496,7 @@ export function createProject(title: string): Project {
     title: cleanTitle,
     created_at: boardData.board.created_at,
   };
-  saveBoardToStorage(id, boardData);
+  writeBoardData(id, boardData);
   const next = [...listProjects(), project];
   saveProjectsIndex(next);
   setActiveProjectId(id);
@@ -508,13 +527,11 @@ function renameProjectInIndex(projectId: string, title: string): void {
   saveProjectsIndex(projects.map((p) => (p.id === projectId ? { ...p, title } : p)));
 }
 
-export function loadBoardFromStorage(projectId: string): BoardData {
-  if (typeof window === "undefined") {
-    return getDefaultBoardData(projectId);
-  }
-  const key = getStorageKey(projectId);
+/** Reads a valid saved board for a project, or null if none is stored. */
+function readStoredBoard(projectId: string): BoardData | null {
+  if (typeof window === "undefined") return null;
   try {
-    const raw = window.localStorage.getItem(key);
+    const raw = window.localStorage.getItem(getStorageKey(projectId));
     if (raw) {
       const parsed = JSON.parse(raw) as BoardData;
       if (parsed.board && Array.isArray(parsed.lists) && Array.isArray(parsed.cards)) {
@@ -524,13 +541,23 @@ export function loadBoardFromStorage(projectId: string): BoardData {
   } catch (err) {
     console.error("Error reading board from localStorage:", err);
   }
+  return null;
+}
+
+export function loadBoardFromStorage(projectId: string): BoardData {
+  if (typeof window === "undefined") {
+    return getDefaultBoardData(projectId);
+  }
+  const stored = readStoredBoard(projectId);
+  if (stored) return stored;
   const title = listProjects().find((p) => p.id === projectId)?.title ?? "My Ocean Board";
   const initial = getDefaultBoardData(projectId, title);
   saveBoardToStorage(projectId, initial);
   return initial;
 }
 
-export function saveBoardToStorage(projectId: string, data: BoardData): void {
+/** Writes board data without touching the projects index (for callers that manage it). */
+function writeBoardData(projectId: string, data: BoardData): void {
   if (typeof window === "undefined") return;
   const key = getStorageKey(projectId);
   try {
@@ -538,6 +565,25 @@ export function saveBoardToStorage(projectId: string, data: BoardData): void {
   } catch (err) {
     console.error("Error saving board to localStorage:", err);
   }
+}
+
+/**
+ * Saves a board and makes sure its project is in the projects index, so saved board
+ * data can never be left unlisted (e.g. a stale tab editing a project deleted elsewhere).
+ */
+export function saveBoardToStorage(projectId: string, data: BoardData): void {
+  if (typeof window === "undefined") return;
+  writeBoardData(projectId, data);
+  const projects = listProjects();
+  if (projects.some((p) => p.id === projectId)) return;
+  saveProjectsIndex([
+    ...projects,
+    {
+      id: projectId,
+      title: data.board?.title || "My Ocean Board",
+      created_at: data.board?.created_at || new Date().toISOString(),
+    },
+  ]);
 }
 
 export type ImportBoardResult = {

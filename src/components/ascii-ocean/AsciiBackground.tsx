@@ -25,10 +25,7 @@ export function AsciiBackground({ dim = false }: { dim?: boolean }) {
 
   return (
     <div className="fixed inset-0" aria-hidden="true">
-      <canvas
-        ref={ref}
-        className="absolute inset-0 h-full w-full font-mono"
-      />
+      <canvas ref={ref} className="absolute inset-0 h-full w-full font-mono" />
       {/* Tint the pure-black canvas toward the app's ocean navy and add a vignette */}
       <div className="ocean-tint pointer-events-none absolute inset-0" />
       {dim && <div className="ocean-dim pointer-events-none absolute inset-0" />}
