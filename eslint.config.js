@@ -6,7 +6,23 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist", ".output", ".vinxi"] },
+  {
+    ignores: [
+      "dist",
+      "dist-ssr",
+      ".output",
+      ".vinxi",
+      ".vercel",
+      ".nitro",
+      ".tanstack",
+      // Vendored from stackedlol/ascii-sharks (MIT); keep the engine as upstream ships it.
+      "src/components/ascii-ocean/engine.ts",
+      "src/components/ascii-ocean/world.ts",
+      "src/components/ascii-ocean/renderer.ts",
+      "src/components/ascii-ocean/species.ts",
+      "src/components/ascii-ocean/math.ts",
+    ],
+  },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ["**/*.{ts,tsx}"],

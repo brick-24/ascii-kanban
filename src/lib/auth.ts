@@ -25,10 +25,7 @@ function getStorage(): Storage | null {
 
 const listeners = new Set<AuthListener>();
 
-function notify(
-  event: "SIGNED_IN" | "SIGNED_OUT" | "USER_UPDATED",
-  session: LocalSession | null,
-) {
+function notify(event: "SIGNED_IN" | "SIGNED_OUT" | "USER_UPDATED", session: LocalSession | null) {
   for (const listener of listeners) {
     try {
       listener(event, session);
@@ -86,7 +83,8 @@ export const localAuth = {
     let user: LocalUser = {
       id: "usr_" + trimmedEmail.replace(/[^a-z0-9]/g, "_"),
       email: trimmedEmail,
-      name: trimmedEmail.split("@")[0],
+      // split() always yields at least one element; ?? only satisfies noUncheckedIndexedAccess.
+      name: trimmedEmail.split("@")[0] ?? "",
       created_at: new Date().toISOString(),
     };
 
@@ -99,7 +97,7 @@ export const localAuth = {
         if (users[trimmedEmail]) {
           user = users[trimmedEmail].user;
         } else {
-          users[trimmedEmail] = { user, password };
+          users[trimmedEmail] = password === undefined ? { user } : { user, password };
           storage.setItem(USERS_KEY, JSON.stringify(users));
         }
       } catch {
@@ -126,12 +124,12 @@ export const localAuth = {
     email: string;
     password?: string;
   }): Promise<{ data: { user: LocalUser; session: LocalSession }; error: Error | null }> => {
-    return localAuth.signInWithPassword({ email, password });
+    return localAuth.signInWithPassword(password === undefined ? { email } : { email, password });
   },
 
   signInAsGuest: async (): Promise<{
     data: { user: LocalUser; session: LocalSession };
-    error: null;
+    error: Error | null;
   }> => {
     return localAuth.signInWithPassword({ email: "guest@sharkboard.sea" });
   },
@@ -166,8 +164,10 @@ export const localAuth = {
         const users: Record<string, { user: LocalUser; password?: string }> = rawUsers
           ? JSON.parse(rawUsers)
           : {};
-        if (users[session.user.email]) {
-          users[session.user.email]!.password = password;
+        const entry = users[session.user.email];
+        if (entry) {
+          if (password === undefined) delete entry.password;
+          else entry.password = password;
           storage.setItem(USERS_KEY, JSON.stringify(users));
         }
       } catch {
